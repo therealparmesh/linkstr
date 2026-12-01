@@ -259,32 +259,19 @@ final class AppSessionPresentationTests: XCTestCase {
     XCTAssertEqual(summary.candidateURLs.map(\.absoluteString), [videoURL])
   }
 
-  func testTwitterStatusResponseParserIgnoresQuotedPostVideo() throws {
-    let json: [String: Any] = [
-      "tweet": [
-        "text": "outer post with a photo",
-        "media": [
-          "photos": [
-            ["type": "photo", "url": "https://pbs.twimg.com/media/outer.jpg"]
-          ]
-        ],
-        "quoted_tweet": [
-          "media": [
-            "videos": [
-              [
-                "type": "video",
-                "url": "https://video.twimg.com/ext_tw_video/99/pu/vid/quoted.mp4"
-              ]
-            ]
-          ]
-        ]
-      ]
+  func testQuotedVideoIsUsedOnlyWhenTheOuterPostHasNoMedia() {
+    let clip = "https://video.twimg.com/clip.mp4"
+    var tweet: [String: Any] = [
+      "text": "watch the finish",
+      "quote": ["media": ["videos": [["type": "video", "url": clip]]]]
     ]
-
-    let summary = TwitterStatusResponseParser.mediaSummary(from: json)
-
-    XCTAssertFalse(summary.hasVideo)
-    XCTAssertTrue(summary.candidateURLs.isEmpty)
+    let textQuote = TwitterStatusResponseParser.mediaSummary(from: ["tweet": tweet])
+    XCTAssertEqual(textQuote.candidateURLs.map(\.absoluteString), [clip])
+    XCTAssertEqual(textQuote.preview?.bodyText, "watch the finish")
+    tweet["media"] = ["photos": [["type": "photo", "url": "https://pbs.twimg.com/media/outer.jpg"]]]
+    let photoQuote = TwitterStatusResponseParser.mediaSummary(from: ["tweet": tweet])
+    XCTAssertFalse(photoQuote.hasVideo)
+    XCTAssertTrue(photoQuote.candidateURLs.isEmpty)
   }
 
   func testLinkMetadataRefreshPolicyCases() {

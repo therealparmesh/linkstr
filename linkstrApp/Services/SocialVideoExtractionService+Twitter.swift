@@ -65,7 +65,7 @@ actor TwitterStatusResolutionService {
     }
 
     let summary = await fetchMediaSummary(for: sourceURL, budget: budget)
-    if summary.hasVideo || !summary.candidateURLs.isEmpty || summary.preview != nil {
+    if summary.hasVideo || summary.preview != nil {
       mediaSummaryCache[cacheKey] = summary
     }
     return summary
@@ -149,7 +149,7 @@ actor TwitterStatusResolutionService {
       }
       guard let endpoint = URL(string: rawEndpoint) else { continue }
       if let summary = await fetchMediaSummary(from: endpoint) {
-        if summary.hasVideo || !summary.candidateURLs.isEmpty {
+        if summary.hasVideo {
           return summary
         }
         if fallbackSummary == nil || (fallbackSummary?.preview == nil && summary.preview != nil) {

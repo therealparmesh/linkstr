@@ -2,7 +2,8 @@ import Foundation
 
 enum TwitterStatusResponseParser {
   static func mediaSummary(from json: [String: Any]) -> TwitterStatusMediaSummary {
-    let mediaContainer = ((json["tweet"] as? [String: Any])?["media"] as? [String: Any]) ?? [:]
+    let tweet = json["tweet"] as? [String: Any]
+    let mediaContainer = tweet?["media"] as? [String: Any] ?? [:]
     let mediaEntries = mediaEntries(from: mediaContainer, fallbackJSON: json)
     let videoTypes = ["video", "animated_gif", "gif"]
     let hasTypedVideo = mediaEntries.contains { entry in
@@ -15,6 +16,12 @@ enum TwitterStatusResponseParser {
 
     collectNestedMediaURLs(from: mediaContainer, into: &candidateURLs, seen: &seen)
     collectRootMediaURLs(from: json, into: &candidateURLs, seen: &seen)
+
+    let quote = tweet?["quote"] as? [String: Any]
+    let quotedMedia = quote?["media"] as? [String: Any]
+    if mediaEntries.isEmpty, candidateURLs.isEmpty, let videos = quotedMedia?["videos"] as? [[String: Any]] {
+      collectNestedMediaURLs(from: videos, into: &candidateURLs, seen: &seen)
+    }
 
     return TwitterStatusMediaSummary(
       candidateURLs: candidateURLs,
