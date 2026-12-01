@@ -69,7 +69,7 @@ Open a session to see all its posts. Tap a post to open the viewer, then swipe u
 
 Use vertical swipes, including VoiceOver scroll actions, to move between posts. **mark all as read** is available beside the post count in the session list.
 
-In the default local-video layout, the caption and reactions overlap the bottom of the video. Use **fit entire video** with details collapsed, or open the system player, when you need to see subtitles or content at the edges. Official players fit above the collapsed caption and reactions. Expanding details covers part of either type of video until you close them. Providers may also display their own captions and controls inside an embed.
+In the default local-video layout, the caption and reactions overlap the bottom of the video. Use **fit entire video** with details collapsed, or open the system player, when you need to see subtitles or content at the edges. Official players fit above the collapsed caption and reactions. Expanding details covers part of either type of video until you close them. Providers may also display their own captions and controls inside an embed. Tapping a web link there opens its destination outside the viewer.
 
 Open **view options** in the toolbar to switch players when both are available. Linkstr tries local extraction first on supported links. While the video is getting ready, use that menu to choose the official embed or open the link in your browser. If the player stalls or fails, tap **refresh post** in the toolbar. Embed-only posts reopen the official player automatically. For links that support both modes, you can choose **use official embed** again after refreshing. Shared links have a **refresh playback** toolbar button for media and an **open in browser** action below the post information.
 
@@ -139,7 +139,7 @@ linkstr accepts normal web URLs, but in-app playback is provider-dependent.
 - TikTok videos
 - Instagram Reels and video posts
 - Facebook Reels and video posts
-- Twitter/X statuses — only when provider metadata confirms video is present
+- Twitter/X statuses — including text-only quote posts when the provider supplies the quoted video
 
 **Embed-only** (web player only, no local extraction):
 

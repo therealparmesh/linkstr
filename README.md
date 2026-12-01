@@ -321,7 +321,7 @@ URL classification drives playback mode: extraction, embed, or link fallback. Mo
 - Requires network connectivity.
 - Subject to provider playback restrictions.
 - Fullscreen depends on provider iframe support.
-- In the watch view, the full player frame fits above the collapsed description and reactions. Expanded details temporarily cover the lower part of the player. Provider controls and captions remain inside the embed.
+- In the watch view, the full player frame fits above the collapsed description and reactions. Expanded details temporarily cover the lower part of the player. Provider controls and captions remain inside the embed. Tapping a web link in an embed opens its destination using the system URL handler.
 
 #### Provider support
 
@@ -368,7 +368,7 @@ Non-video provider URLs (channel pages, profiles, etc.) fall back to open-in-bro
 
 **Twitter/X statuses** are resolved at runtime:
 
-- Video statuses use extraction-preferred playback.
+- Video statuses use extraction-preferred playback. For a text-only quote post, a video supplied in the quoted post’s metadata can play with the shared commentary. An outer post’s own media takes priority.
 - Non-video statuses use official tweet embeds when available, falling back to a readable link card with available post text and browser access.
 - If the widget stalls, the embed shows recovery guidance after three seconds even if the provider inserted an unfinished placeholder. A widget arriving later removes the guidance without discarding the provider’s elements.
 
