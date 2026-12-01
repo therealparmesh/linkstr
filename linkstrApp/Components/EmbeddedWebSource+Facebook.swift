@@ -120,6 +120,15 @@ private let facebookVideoDocumentTemplate = """
   """
 
 extension EmbeddedWebSource {
+  var isFacebookVideoDocument: Bool {
+    guard case .html(_, let baseURL) = self else { return false }
+    return baseURL.map(SocialURLHeuristics.isFacebookHost) == true
+  }
+
+  var customUserAgent: String? {
+    isFacebookVideoDocument ? SocialVideoExtractionService.mobileUserAgent : nil
+  }
+
   static func facebookVideo(for sourceURL: URL) -> EmbeddedWebSource? {
     let embeddedURL = URLComponents(url: sourceURL, resolvingAgainstBaseURL: false)?.queryItems?
       .first(where: { $0.name.caseInsensitiveCompare("href") == .orderedSame })?.value

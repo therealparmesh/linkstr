@@ -23,15 +23,6 @@ enum EmbeddedWebSource: Equatable {
     if case .html = self { return true }
     return false
   }
-
-  var isFacebookVideoDocument: Bool {
-    guard case .html(_, let baseURL) = self else { return false }
-    return baseURL.map(SocialURLHeuristics.isFacebookHost) == true
-  }
-
-  var customUserAgent: String? {
-    isFacebookVideoDocument ? SocialVideoExtractionService.mobileUserAgent : nil
-  }
 }
 
 private enum EmbeddedWebViewTimingDefaults {
@@ -91,6 +82,7 @@ extension EmbeddedWebView {
   final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate {
     static let metricsHandlerName = "linkstrEmbedMetrics"
 
+    var openLink: ((URL) -> Void)?
     var source: EmbeddedWebSource?
     var isPlaybackSuspended = false
     var onIntrinsicHeightChange: ((CGFloat) -> Void)?
@@ -152,6 +144,7 @@ extension EmbeddedWebView {
 
       if navigationAction.navigationType == .linkActivated {
         decisionHandler(.cancel)
+        openWebLink(targetURL)
         return
       }
 
@@ -168,7 +161,13 @@ extension EmbeddedWebView {
       for navigationAction: WKNavigationAction,
       windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
+      if let url = navigationAction.request.url { openWebLink(url) }
       return nil
+    }
+
+    private func openWebLink(_ url: URL) {
+      guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), url.host != nil else { return }
+      openLink?(url)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -209,6 +208,7 @@ extension EmbeddedWebView {
     }
 
     func clearHandlers() {
+      openLink = nil
       cancelPendingMetricPolls()
       onIntrinsicHeightChange = nil
       onContentReadyChange = nil
@@ -320,8 +320,8 @@ extension EmbeddedWebView {
     }
 
     let webView = WKWebView(frame: .zero, configuration: config)
-    webView.navigationDelegate = context.coordinator
     webView.uiDelegate = context.coordinator
+    webView.navigationDelegate = context.coordinator
     webView.scrollView.isScrollEnabled = false
     webView.scrollView.bounces = false
     webView.scrollView.showsVerticalScrollIndicator = false
@@ -334,6 +334,8 @@ extension EmbeddedWebView {
 
   func updateUIView(_ uiView: WKWebView, context: Context) {
     let sourceChanged = context.coordinator.source != source
+    let openURL = context.environment.openURL
+    context.coordinator.openLink = { openURL($0) }
     context.coordinator.source = source
     context.coordinator.onIntrinsicHeightChange = onIntrinsicHeightChange
     context.coordinator.onContentReadyChange = onContentReadyChange
@@ -375,8 +377,8 @@ extension EmbeddedWebView {
 
 extension EmbeddedWebView {
   static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
-    uiView.navigationDelegate = nil
     uiView.uiDelegate = nil
+    uiView.navigationDelegate = nil
     uiView.stopLoading()
     uiView.pauseAllMediaPlayback(completionHandler: nil)
     uiView.configuration.userContentController.removeScriptMessageHandler(

@@ -5,6 +5,33 @@ import XCTest
 
 final class EmbeddedWebLifetimeTests: XCTestCase {
   @MainActor
+  func testEmbedLinksOpenExternallyWithoutReplacingDocument() async throws {
+    let coordinator = EmbeddedWebView.Coordinator()
+    let configuration = WKWebViewConfiguration()
+    configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+    let webView = WKWebView(frame: .zero, configuration: configuration)
+    webView.uiDelegate = coordinator
+    webView.navigationDelegate = coordinator
+    await loadEmbedFixture(
+      """
+      <a id="profile" href="https://example.org/profile">profile</a>
+      <button id="popup" onclick="window.open('https://example.org/popup')">open post</button>
+      <iframe srcdoc="<a id='quote' target='_blank' href='https://example.org/quote'>quote</a>"></iframe>
+      """, in: webView)
+    for id in ["profile", "quote", "popup"] {
+      let opened = expectation(description: "opens the tapped link")
+      coordinator.openLink = { url in
+        XCTAssertEqual(url.absoluteString, "https://example.org/" + id)
+        opened.fulfill()
+      }
+      let doc = id == "quote" ? "frames[0].document" : "document"
+      _ = try await webView.evaluateJavaScript("\(doc).getElementById('\(id)').click(); true")
+      await fulfillment(of: [opened], timeout: 3)
+    }
+    XCTAssertEqual(webView.url?.absoluteString, "about:blank")
+  }
+
+  @MainActor
   func testOldDocumentMetricsCannotUpdateReplacementDocument() async throws {
     let coordinator = EmbeddedWebView.Coordinator()
     let webView = DeferredMetricsWebView()
