@@ -2,20 +2,6 @@ import CryptoKit
 import Foundation
 import NostrSDK
 
-struct PushDeviceRegistration: Equatable {
-  let deviceToken: String
-  let apnsEnvironment: String
-}
-
-struct PushEnqueueRequest: Equatable {
-  let notificationType: String
-  let eventID: String
-  let conversationID: String
-  let recipientPubkeys: [String]
-  let emoji: String?
-  var postID: String?
-}
-
 enum PushAPIClientError: LocalizedError {
   case missingBaseURL
   case invalidResponse
@@ -37,7 +23,7 @@ enum PushAPIClientError: LocalizedError {
   }
 }
 
-private struct RegisterDeviceRequestBody: Encodable {
+struct PushDeviceRegistration: Encodable {
   let deviceToken: String
   let apnsEnvironment: String
 
@@ -65,13 +51,13 @@ struct PushArchiveState: Encodable, Equatable {
   }
 }
 
-private struct EnqueuePushRequestBody: Encodable {
+struct PushEnqueueRequest: Encodable {
   let notificationType: String
   let eventID: String
   let conversationID: String
   let recipientPubkeys: [String]
   let emoji: String?
-  let postID: String?
+  var postID: String?
 
   enum CodingKeys: String, CodingKey {
     case notificationType = "notification_type"
@@ -99,10 +85,7 @@ final class PushAPIClient {
     try await performRequest(
       path: "/v1/devices/register",
       method: "POST",
-      body: RegisterDeviceRequestBody(
-        deviceToken: registration.deviceToken,
-        apnsEnvironment: registration.apnsEnvironment
-      ),
+      body: registration,
       signedBy: keypair
     )
   }
@@ -131,14 +114,7 @@ final class PushAPIClient {
     try await performRequest(
       path: "/v1/push",
       method: "POST",
-      body: EnqueuePushRequestBody(
-        notificationType: request.notificationType,
-        eventID: request.eventID,
-        conversationID: request.conversationID,
-        recipientPubkeys: request.recipientPubkeys,
-        emoji: request.emoji,
-        postID: request.postID
-      ),
+      body: request,
       signedBy: keypair
     )
   }

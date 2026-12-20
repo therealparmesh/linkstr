@@ -94,6 +94,8 @@ extension AppSession {
     guard
       lastSyncedPushArchiveState?.ownerPubkey != owner || lastSyncedPushArchiveState?.state != state
     else { return }
+    // A batch may reach the server even if its response is lost.
+    lastSyncedPushArchiveState = nil
     let archivedIDs = Set(state.archivedConversationIDs)
     // Bounded requests stay below the push service's 64 KiB body limit for session IDs.
     let batchSize = 200
@@ -148,8 +150,9 @@ extension AppSession {
   }
 
   func schedulePushEnqueue(_ request: PushEnqueueRequest) {
-    guard shouldManagePushStateForCurrentProcess() else { return }
-    guard let keypair = identityService.keypair else { return }
+    guard shouldManagePushStateForCurrentProcess(), let keypair = identityService.keypair,
+      request.recipientPubkeys.contains(where: { $0 != keypair.publicKey.hex })
+    else { return }
     Task { @MainActor in
       do {
         try await enqueuePushNotification(request, signedBy: keypair)

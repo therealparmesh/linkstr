@@ -5,8 +5,39 @@ import XCTest
 
 @MainActor
 final class AppSessionPushTests: AppSessionTestCase {
+  func testSoloPostAndReactionSyncToRelaysWithoutSendingPushData() async throws {
+    let postPush = expectation(description: "solo post")
+    let reactionPush = expectation(description: "solo reaction")
+    postPush.isInverted = true
+    reactionPush.isInverted = true
+    var publications: [String] = []
+    let (session, container) = try makeSession(
+      disableNostrStartup: false,
+      hasConnectedRelays: { true },
+      sendPayload: { payload, _ in
+        publications.append(payload.kind.rawValue)
+        return SentPayloadReceipt(rumorEventID: payload.kind.rawValue, publishedEventIDs: [])
+      },
+      enqueuePushNotification: { request in
+        (request.notificationType == "new_post" ? postPush : reactionPush).fulfill()
+      })
+    try session.identityService.createNewIdentity()
+    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    let solo = try insertSessionFixture(
+      in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner])
+
+    let saved = await session.createSessionPostAwaitingRelay(
+      url: "https://example.com", note: nil, session: solo, reviewedPeerPubkeys: [])
+    XCTAssertTrue(saved)
+    let post = try XCTUnwrap(fetchMessages(in: container.mainContext).first)
+    let reacted = await session.toggleReactionAwaitingRelay(emoji: "❤️", post: post)
+    XCTAssertTrue(reacted)
+    XCTAssertEqual(publications, ["root", "reaction"])
+    await fulfillment(of: [postPush, reactionPush], timeout: 0.1)
+  }
+
   func testCreateSessionPostAwaitingRelayEnqueuesNewPostPushAfterRelayAcceptance() async throws {
-    var capturedRequests: [PushEnqueueRequest] = []
+    var captured: PushEnqueueRequest?
     let enqueueExpectation = expectation(description: "enqueue new post push")
 
     let (session, container) = try makeSession(
@@ -19,7 +50,7 @@ final class AppSessionPushTests: AppSessionTestCase {
         )
       },
       enqueuePushNotification: { request in
-        capturedRequests.append(request)
+        captured = request
         enqueueExpectation.fulfill()
       }
     )
@@ -44,17 +75,19 @@ final class AppSessionPushTests: AppSessionTestCase {
 
     XCTAssertTrue(didCreate)
     await fulfillment(of: [enqueueExpectation], timeout: asyncExpectationTimeoutSeconds)
-    XCTAssertEqual(capturedRequests.count, 1)
-    XCTAssertEqual(capturedRequests[0].notificationType, "new_post")
-    XCTAssertEqual(capturedRequests[0].eventID, "await-root-event")
-    XCTAssertEqual(capturedRequests[0].conversationID, sessionEntity.sessionID)
-    XCTAssertEqual(Set(capturedRequests[0].recipientPubkeys), Set([myPubkey, peerPubkey]))
-    XCTAssertNil(capturedRequests[0].emoji)
+    let request = try XCTUnwrap(captured)
+    XCTAssertEqual(request.notificationType, "new_post")
+    XCTAssertEqual(request.eventID, "await-root-event")
+    XCTAssertEqual(request.conversationID, sessionEntity.sessionID)
+    XCTAssertEqual(Set(request.recipientPubkeys), Set([myPubkey, peerPubkey]))
+    XCTAssertNil(request.emoji)
   }
 
   func testToggleReactionAwaitingRelayEnqueuesOnlyActiveReactionPush() async throws {
-    var capturedRequests: [PushEnqueueRequest] = []
+    var captured: PushEnqueueRequest?
     let enqueueExpectation = expectation(description: "enqueue new reaction push")
+    let extraPush = expectation(description: "no second push on deactivation")
+    extraPush.isInverted = true
 
     let (session, container) = try makeSession(
       disableNostrStartup: false,
@@ -64,7 +97,8 @@ final class AppSessionPushTests: AppSessionTestCase {
         return SentPayloadReceipt(rumorEventID: rumorEventID, publishedEventIDs: [])
       },
       enqueuePushNotification: { request in
-        capturedRequests.append(request)
+        if captured != nil { return extraPush.fulfill() }
+        captured = request
         enqueueExpectation.fulfill()
       }
     )
@@ -95,19 +129,18 @@ final class AppSessionPushTests: AppSessionTestCase {
 
     XCTAssertTrue(didActivate)
     await fulfillment(of: [enqueueExpectation], timeout: asyncExpectationTimeoutSeconds)
-    XCTAssertEqual(capturedRequests.count, 1)
-    XCTAssertEqual(capturedRequests[0].notificationType, "new_emoji_reaction")
-    XCTAssertEqual(capturedRequests[0].eventID, "reaction-on")
-    XCTAssertEqual(capturedRequests[0].conversationID, sessionID)
-    XCTAssertEqual(Set(capturedRequests[0].recipientPubkeys), Set([myPubkey, peerPubkey]))
-    XCTAssertEqual(capturedRequests[0].emoji, "🔥")
-    XCTAssertEqual(capturedRequests[0].postID, "root-reaction-target")
+    let request = try XCTUnwrap(captured)
+    XCTAssertEqual(request.notificationType, "new_emoji_reaction")
+    XCTAssertEqual(request.eventID, "reaction-on")
+    XCTAssertEqual(request.conversationID, sessionID)
+    XCTAssertEqual(Set(request.recipientPubkeys), Set([myPubkey, peerPubkey]))
+    XCTAssertEqual(request.emoji, "🔥")
+    XCTAssertEqual(request.postID, "root-reaction-target")
 
     let didDeactivate = await session.toggleReactionAwaitingRelay(emoji: "🔥", post: post)
 
     XCTAssertTrue(didDeactivate)
-    await Task.yield()
-    XCTAssertEqual(capturedRequests.count, 1)
+    await fulfillment(of: [extraPush], timeout: 0.1)
   }
 
 }
@@ -176,7 +209,7 @@ extension AppSessionPushTests {
     let started = expectation(description: "first sync started")
     var finish: CheckedContinuation<Void, Never>?
     var updates: [PushArchiveState] = []
-    let (session, container) = try makeSession(syncArchiveState: { state in
+    let (session, _) = try makeSession(syncArchiveState: { state in
       updates.append(state)
       if updates.count == 1 {
         await withCheckedContinuation {
@@ -185,7 +218,6 @@ extension AppSessionPushTests {
         }
       }
     })
-    defer { withExtendedLifetime(container) {} }
     try session.identityService.createNewIdentity()
     session.setSessionArchived(sessionID: "session", archived: true)
     await fulfillment(of: [started], timeout: asyncExpectationTimeoutSeconds)
@@ -202,11 +234,25 @@ extension AppSessionPushTests {
       ])
   }
 
+  func testRevertingArchiveAfterLostResponseResendsThePreviousChoice() async throws {
+    var updates: [[String]] = []
+    let (session, _) = try makeSession(syncArchiveState: { state in
+      updates.append(state.archivedConversationIDs)
+      if updates.count == 2 { throw URLError(.networkConnectionLost) }
+    })
+    try session.identityService.createNewIdentity()
+    for archived in [true, false, true] {
+      XCTAssertTrue(session.setSessionArchived(sessionID: "session", archived: archived))
+      await session.pushStateSyncTask?.value
+    }
+    XCTAssertEqual(updates, [["session"], [], ["session"]])
+  }
+
   func testAccountChangeCancelsRemainingPushBatchesAndKeepsTheNewAccountsState() async throws {
     let started = expectation(description: "old account sync started")
     var finish: CheckedContinuation<Void, Never>?
     var updates: [PushArchiveState] = []
-    let (session, container) = try makeSession(syncArchiveState: { state in
+    let (session, _) = try makeSession(syncArchiveState: { state in
       updates.append(state)
       if updates.count == 1 {
         await withCheckedContinuation {
@@ -215,7 +261,6 @@ extension AppSessionPushTests {
         }
       }
     })
-    defer { withExtendedLifetime(container) {} }
     try session.identityService.createNewIdentity()
     let oldIDs = (0..<201).map { "old-session-\($0)" }.sorted()
     for id in oldIDs { session.setSessionArchived(sessionID: id, archived: true) }
