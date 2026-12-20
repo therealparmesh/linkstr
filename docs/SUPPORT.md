@@ -1,6 +1,6 @@
 # linkstr support
 
-_Last updated: December 14, 2026_
+_Last updated: December 19, 2026_
 
 linkstr is a private link-sharing app built on [Nostr](https://nostr.com). You create or join private sessions, share links inside those sessions, and react with emoji. This page explains how to use the app.
 
@@ -130,7 +130,7 @@ Only the session creator can rename sessions, delete them, or change session mem
 Open **you**, tap **settings**, and expand **relays** to check whether you can publish.
 
 - If you have not changed relays, linkstr uses the current default relay set.
-- You can add your own relay URLs.
+- Use a `wss://` or `ws://` address with a host and no username or password.
 - Enabled relays can be toggled on or off.
 - Open the menu beside a relay to remove it.
 - Tap **restore defaults** and confirm to replace your list with the current defaults.
@@ -201,11 +201,13 @@ Nostr is a decentralized protocol. Your encrypted session payloads move through 
 
 ### Is my data private?
 
-Session content is end-to-end encrypted before it reaches relays. Only session members can decrypt posts, reactions, and membership updates. Your secret key (`nsec`) stays on your device unless you choose to copy or export it.
+Session content is end-to-end encrypted before it reaches relays. Only the intended recipients can decrypt it. Your secret key (`nsec`) is stored in Keychain and may sync through iCloud Keychain. It’s also included in any linkstr backup you export.
 
 ### What goes through linkstr's push service?
 
-linkstr uses an APNs push service for iOS notifications. That service stores your APNs device token, your Nostr pubkey, archived conversation IDs used to suppress notifications for archived sessions, and lightweight push-dedupe bookkeeping so repeat requests do not queue the same event again. It saves pending delivery metadata and retries temporary failures for up to 15 minutes. Removing a device token or archiving a session cancels matching pending deliveries. Dedupe records older than 30 days are removed when the service starts or handles a push request. Device tokens are removed when you unregister, switch the device to another account, or Apple permanently rejects them. Logout stops local delivery and requests removal. If that request fails, the service also checks daily for registrations that have gone 90 days without renewal. Archive state is removed with the last registered token for an account.
+Your iOS notification setting controls alerts on this device. Even with alerts off, linkstr can send routing information to notify other members and sync archive choices for your other devices. This includes session and event IDs, public keys and, for reactions, the emoji and post ID. The push service does not receive the link or note.
+
+The push service stores your APNs device token, your Nostr pubkey, archived conversation IDs used to suppress notifications for archived sessions, and lightweight push-dedupe bookkeeping so repeat requests do not queue the same event again. It saves pending delivery metadata and retries temporary failures for up to 15 minutes. Removing a device token or archiving a session cancels matching pending deliveries. Dedupe records older than 30 days are removed when the service starts or handles a push request. Device tokens are removed when you unregister, switch the device to another account, or Apple permanently rejects them. Logout stops local delivery and requests removal. If that request fails, the service also checks daily for registrations that have gone 90 days without renewal. Archive state is removed with the last registered token for an account.
 
 Reaction notifications can include the emoji. Alerts exclude notes and post text. Tapping a new-post or reaction alert opens the session's posts list without starting a video. Reaction alerts scroll to the reacted-to post once it arrives; older alerts without a target post ID simply open the list. If you start scrolling yourself, linkstr cancels any pending jump. This replaces the current screen even if you already have a post open. Missing or deleted target posts leave you in the list. Old push notifications are not replayed during historical restore.
 
@@ -317,6 +319,8 @@ The file includes your secret key, saved sessions and posts, contacts, membershi
 
 On a fresh installation or after logging out, tap **restore backup**, choose the file, review its account and saved counts, then confirm. No separate secret-key entry is needed. Cancelling or choosing an invalid file leaves saved data unchanged. Restore merges that account's retained data and keeps newer changes, including removed contacts and deleted posts. Other saved accounts are not changed. Settings come from the backup.
 
+A backup can be up to 128 MiB and include up to 100 saved relays. The limit of 250,000 records also applies after merging with data already on your device. Posts, reactions, and membership changes count separately. If the merge exceeds the limit, your saved data stays unchanged.
+
 Once the file is available locally, restore works offline. Reconnecting to relays can recover additional history they still hold. Duplicate messages merge without changing existing read choices. Keep a backup from a device with the history you need; relays may no longer retain missing messages.
 
 ### Will my aliases and archived sessions restore on a new phone?
@@ -369,14 +373,14 @@ Historical replay depends on relay retention. linkstr can retry out-of-order pos
 ### Videos won't play
 
 1. Check your network connection.
-2. In a session, expand the caption row and try the other player when available.
+2. In a session, tap **view options** (the rightmost ellipsis in the toolbar) and try the other player when available.
 3. If a cached copy was auto-trimmed, try local playback again to re-cache it.
 4. Use **refresh post** in the top-right toolbar to retry playback and reload the preview. Direct video errors also offer **try again**.
 5. Tap **open in browser** if the provider blocks playback.
 
 ### A preview looks stale or wrong
 
-1. Tap **refresh post** in the top-right toolbar. This refreshes metadata, removes the cached video, and retries playback.
+1. Tap **refresh post** in the top-right toolbar. This reloads the preview and retries playback. A downloaded video stays in the cache if another post still uses it.
 2. Open the post or the shared link to let linkstr rebuild a missing preview.
 3. Settings can clear saved preview metadata if you want linkstr to rebuild it.
 4. If the provider itself is serving bad metadata, use **open in browser**.

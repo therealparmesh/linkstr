@@ -2,40 +2,6 @@
 
 copy/paste-ready fields for app store connect.
 
-## what’s new in 1.6.12
-
-various bug fixes and improvements
-
-## previous release copy
-
-### what’s new in 1.6.11
-
-various bug fixes and improvements
-
-### what’s new in 1.6.10
-
-various bug fixes and improvements
-
-### what’s new in 1.6.9
-
-various bug fixes and improvements
-
-### what’s new in 1.6.8
-
-various bug fixes and improvements
-
-### what’s new in 1.6.2
-
-various bug fixes and improvements
-
-### what’s new in 1.6.1
-
-various bug fixes and improvements
-
-### what’s new in 1.6.0
-
-refreshed look and feel
-
 ## promotional text
 
 save social media videos and links in one place — extract tiktoks, reels, and more for in-app and offline playback.

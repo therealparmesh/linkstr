@@ -1,10 +1,10 @@
 # privacy policy
 
-Last updated: December 14, 2026
+Last updated: December 19, 2026
 
 ## Overview
 
-linkstr is a private link-sharing app built on Nostr. Your active account keys are stored in the device keychain. You can also export them in a backup file, and iCloud Keychain may sync them according to your settings. Encrypted session content moves through the Nostr relays you choose. If you enable notifications, a small amount of routing data is also stored by the developer-operated push service so Apple Push Notification service can reach your device.
+linkstr is a private link-sharing app built on Nostr. Your active account keys are stored in the device keychain. You can also export them in a backup file, and iCloud Keychain may sync them according to your settings. Encrypted session content moves through the Nostr relays you choose. A developer-operated push service handles routing data for notifications.
 
 linkstr does not run ads, analytics, or behavioral tracking.
 
@@ -45,7 +45,8 @@ Those in-memory buffers are not sent to the push service. They are cleared when 
 
 When you use linkstr, encrypted session payloads are transmitted through the Nostr relays you configure. Depending on what you do in the app, relays may receive:
 
-- Encrypted session payloads for session creation, membership updates, posts, reactions, and delete notices.
+- Encrypted session payloads for session creation, membership updates, posts, note edits, reactions, and delete notices.
+- Your public profile information when you publish or change your Nostr profile name.
 - Your public Nostr follow list when you add or remove contacts, including through **added you** or a session's members view.
 - Requests for public follow lists that reference your key and for those authors' latest lists while **added you** is open. The relays you use can see these requests.
 - Private contact aliases and session archive choices in NIP-78 app-data events, encrypted to your own account with NIP-44. Their contents and contact/session identifiers are not public; your public key, app namespace, and event timestamps are visible. Anyone who obtains your secret key can decrypt these backups. Pending changes retry when you reconnect, and restoring depends on relay retention and availability.
@@ -55,12 +56,11 @@ Nostr relays are third-party services. linkstr does not control their retention 
 
 ### In the push service
 
-If you allow notifications, linkstr sends limited routing data to a developer-operated push service:
+Allowing notifications lets linkstr register this device for alerts. Sending a post or adding a reaction can also trigger notifications for other members. Archive choices apply across devices. The service processes these requests even when alerts are off on the sending device.
 
 - APNs device tokens.
 - Associations between your Nostr pubkey and those device tokens.
-- Archived conversation IDs used to suppress notifications for archived sessions.
-- Archive updates send session IDs with explicit archive/unarchive choices, including clearing archived filtering for deleted sessions. The service processes these updates but retains only archived IDs for this purpose.
+- Session IDs with explicit archive or unarchive choices, including clearing the filter for deleted sessions. The service retains only archived IDs for this purpose, and only while the account has a registered device.
 - Push requests carry the notification type, event and conversation IDs, recipient pubkeys, and reaction emoji when applicable. Reaction notifications may also include the reacted-to post ID so a tap can scroll to that post in the session list. These routing fields are not encrypted session content.
 
 The push service is used for notification routing, not message transport. Encrypted session content still travels through Nostr relays, not through the push service. Pending delivery jobs store the routing fields listed above until delivery, cancellation, or their 15-minute expiry. Push-dedupe records older than 30 days are removed when the service starts or handles a push request. Authentication nonces are retained for ten minutes to prevent replay across the full signed-request window.
@@ -146,7 +146,7 @@ linkstr is not directed to children under 13, and the app is not intended to kno
 
 ## International use
 
-linkstr is designed to work globally. If notifications are enabled, APNs routing data may be transmitted to infrastructure controlled by the developer and to Apple services as part of notification delivery.
+linkstr is designed to work globally. Notification routing data may be transmitted to infrastructure controlled by the developer and to Apple services as part of notification delivery.
 
 ## Contact
 

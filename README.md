@@ -1,6 +1,6 @@
 # linkstr
 
-_Last updated: December 14, 2026_
+_Last updated: December 19, 2026_
 
 linkstr is an iOS app for private link sharing on [Nostr](https://nostr.com). You create private sessions, share links with people you trust, react with emojis, and play supported video directly inside the app when a provider allows it.
 
@@ -49,7 +49,6 @@ linkstr is built around private sessions, not one-off direct messages. A session
 
 - On launch, the app enters a blocking boot flow with visible status text that progresses through:
   - `loading account…`
-  - `preparing local data…`
   - `connecting relays…`
   - `starting session…`
 - Boot loads identity from the keychain and registers for remote notifications when allowed.
@@ -234,7 +233,7 @@ linkstr is built around private sessions, not one-off direct messages. A session
 ### Relay settings and runtime
 
 - Expand **relays** in Settings to manage connections. The summary distinguishes writable, read-only and disconnected states. Connection alerts open this section expanded.
-- Add a relay URL (`ws://` or `wss://` with a valid host), toggle a relay or remove it from its row menu. Restoring the default list requires confirmation.
+- Add a relay URL (`ws://` or `wss://` with a host and no username or password), toggle a relay or remove it from its row menu. Restoring the default list requires confirmation.
 - Relay rows show a live status dot and label for connecting, reconnecting after an error, connected, read-only, failed, disconnected, or disabled states. Expand **technical details** to read a failure. The latest failure stays visible through reconnect attempts and clears when the relay connects successfully.
 - Offline relay toast signaling is suppressed during initial connection and only shown after a previously healthy relay drops in the same foreground lifecycle.
 - In-app notifications appear below the active page or sheet header. Success messages clear automatically.
@@ -290,6 +289,7 @@ Stored decrypted history does not retain the original signed seals, so it cannot
 - Notifications are APNs remote notifications backed by a linkstr-operated push service.
 - The service saves pending deliveries in SQLite and retries temporary APNs failures for up to 15 minutes, including after a service restart. Removing a device token or archiving a session cancels matching pending deliveries.
 - Current notification types: inbound root posts and inbound active emoji reactions.
+- Solo posts and reactions sync through relays without a notification request. Posts and active reactions with other recipients send routing data to the push service even when alerts are disabled on the sender’s device.
 - Archived conversations do not notify.
 - Reaction deactivations, self-echoed events, and historical relay restore/backfill do not trigger notifications.
 - Foreground presentation remains enabled (banner, list, sound).
@@ -501,6 +501,8 @@ See [contact synchronization](docs/CONTACTS.md) for persistence and relay behavi
 Settings’ **create backup** action exports a `.linkstrbackup` file through Files. It contains the active account's `nsec`, saved sessions and posts, membership history, reactions and deletion records, contacts and profiles, read/archive state, private preferences, and playback/relay settings. Cached videos, thumbnails, previews, drafts, and other accounts are excluded. The file is unencrypted: anyone with it can access the account. Files chooses the starting location and remembers the last folder selected. You can choose iCloud Drive, local storage, or another enabled provider; no linkstr folder is required.
 
 **Restore backup** appears only on onboarding. The app validates the file before showing the account, date, and saved counts for confirmation. Invalid keys or data change nothing. Restore works locally and merges retained data for that account: duplicates stay single, read posts stay read, and newer membership, contact, preference, reaction, and deletion state wins. Other accounts are untouched. Playback and relay settings come from the file, including an explicitly empty relay list.
+
+Backup files are limited to 128 MiB, 100 saved relays, and 250,000 account records. Restore checks the record count again after merging membership histories and applying deletions, before replacing saved data.
 
 Restore saves the merged records and an encrypted activation marker in one database transaction. Startup finishes interrupted identity/settings activation before connecting to relays. File imports use the destination device's local encryption key; they do not need the source device's local key. Normal relay catch-up then fills any available gaps without republishing restored messages. A file includes only data this device had received and saved, not a raw archive of signed Nostr events or a guarantee that relays retain missing history.
 
