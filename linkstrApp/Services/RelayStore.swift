@@ -15,6 +15,23 @@ final class RelayStore {
     self.userDefaults = userDefaults
   }
 
+  nonisolated static func validatedURL(from raw: String) -> URL? {
+    // Foundation returns a nil port for both an omitted port and an overflowing number.
+    guard let url = savedURL(from: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+      let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+      components.rangeOfPort == nil || (1...65535).contains(components.port ?? 0)
+    else { return nil }
+    return url
+  }
+
+  // A bad port saved by an older version must not lock the user out of their backup.
+  nonisolated static func savedURL(from raw: String) -> URL? {
+    guard let url = URL(string: raw), ["ws", "wss"].contains(url.scheme?.lowercased()),
+      url.host?.isEmpty == false, url.user == nil, url.password == nil
+    else { return nil }
+    return url
+  }
+
   func fetchRelays() throws -> [RelayEntity] {
     let persistedRelays = try fetchPersistedRelays()
     if shouldUseCustomizedRelays(persistedRelays) {
@@ -25,6 +42,9 @@ final class RelayStore {
 
   func backupSettings() throws -> LinkstrBackup.Settings {
     let relays = try fetchPersistedRelays()
+    guard relays.allSatisfy({ Self.savedURL(from: $0.url) != nil }) else {
+      throw BackupError.invalidSavedRelay
+    }
     return .init(
       loopLocalVideos: userDefaults.object(forKey: "loopLocalVideos") as? Bool ?? true,
       customRelays: hasCustomizedRelays || !relays.isEmpty,

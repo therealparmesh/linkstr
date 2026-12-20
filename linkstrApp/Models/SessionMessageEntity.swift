@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-enum SessionMessageKind: String, Codable {
+enum SessionMessageKind: String {
   case root
 }
 
@@ -94,14 +94,12 @@ final class SessionMessageEntity {
     Self.normalizedTransportEventIDs(fromStorage: publishedTransportEventIDsStorage)
   }
 
-  var kind: SessionMessageKind {
-    get { SessionMessageKind(rawValue: kindRaw) ?? .root }
-    set { kindRaw = newValue.rawValue }
+  var kind: SessionMessageKind? {
+    SessionMessageKind(rawValue: kindRaw)
   }
 
   var linkType: LinkType {
-    get { LinkType(rawValue: linkTypeRaw) ?? .generic }
-    set { linkTypeRaw = newValue.rawValue }
+    LinkType(rawValue: linkTypeRaw) ?? .generic
   }
 
   init(
@@ -195,27 +193,20 @@ final class SessionMessageEntity {
 
   @discardableResult
   func appendPublishedTransportEventIDs(_ eventIDs: [String]) -> Bool {
-    let next = Self.normalizedTransportEventIDs(
-      publishedTransportEventIDs + eventIDs
-    )
-    let nextStorage = next.isEmpty ? nil : next.joined(separator: ",")
+    let nextStorage = Self.transportEventIDStorageValue(from: publishedTransportEventIDs + eventIDs)
     guard nextStorage != publishedTransportEventIDsStorage else { return false }
     publishedTransportEventIDsStorage = nextStorage
     return true
   }
 
   private static func transportEventIDStorageValue(from eventIDs: [String]) -> String? {
-    let normalized = normalizedTransportEventIDs(eventIDs)
+    let normalized = NostrValueNormalizer.dedupedNormalizedEventIDs(eventIDs)
     return normalized.isEmpty ? nil : normalized.joined(separator: ",")
-  }
-
-  private static func normalizedTransportEventIDs(_ candidates: [String]) -> [String] {
-    NostrValueNormalizer.dedupedNormalizedEventIDs(candidates)
   }
 
   private static func normalizedTransportEventIDs(fromStorage storage: String?) -> [String] {
     guard let storage else { return [] }
-    return normalizedTransportEventIDs(storage.split(separator: ",").map(String.init))
+    return NostrValueNormalizer.dedupedNormalizedEventIDs(storage.split(separator: ",").map(String.init))
   }
 }
 

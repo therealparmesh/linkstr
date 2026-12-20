@@ -147,24 +147,17 @@ enum SessionMembershipTimelineBuilder {
     var changes: [SessionMembershipTimelineChange] = []
     changes.reserveCapacity(intervals.count * 2)
 
-    for interval in intervals {
-      if interval.startAt > baselineTimestamp {
-        changes.append(
-          SessionMembershipTimelineChange(
-            memberPubkey: interval.memberPubkey,
-            timestamp: interval.startAt,
-            kind: .joined
-          )
-        )
-      }
-      if let endAt = interval.endAt, endAt > baselineTimestamp {
-        changes.append(
-          SessionMembershipTimelineChange(
-            memberPubkey: interval.memberPubkey,
-            timestamp: endAt,
-            kind: .left
-          )
-        )
+    for (member, records) in Dictionary(grouping: intervals, by: \.memberPubkey) {
+      // Adjacent intervals confirm continuous membership. Only show actual changes.
+      let joins = Set(records.filter { $0.startAt != $0.endAt }.map(\.startAt))
+      var active = false
+      for date in joins.union(records.compactMap(\.endAt)).sorted() {
+        let present = joins.contains(date)
+        guard present != active else { continue }
+        active = present
+        if date > baselineTimestamp {
+          changes.append(.init(memberPubkey: member, timestamp: date, kind: present ? .joined : .left))
+        }
       }
     }
 

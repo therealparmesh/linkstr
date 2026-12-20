@@ -188,10 +188,7 @@ extension AppSessionMutationTests {
     let post = try makeMessage(
       eventID: "react-target",
       conversationID: sessionID,
-      rootID: "react-target",
-      kind: .root,
       senderPubkey: peerPubkey,
-      receiverPubkey: myPubkey,
       ownerPubkey: myPubkey
     )
     container.mainContext.insert(post)

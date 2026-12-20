@@ -259,18 +259,19 @@ final class AppSessionPresentationTests: XCTestCase {
     )
   }
 
-  func testTwitterStatusResponseParserKeepsRootMediaVideoURLs() {
-    let videoURL = "https://video.twimg.com/ext_tw_video/20/pu/vid/1280x720/root.mp4"
+  func testTwitterRootMediaKeepsDistinctSignedURLsInOrder() {
+    let first = "https://video.twimg.com/Clip.mp4?sig=Ab%2FC"
+    let second = "https://video.twimg.com/clip.mp4?sig=Ab%2FC"
+    let third = "https://video.twimg.com/Clip.mp4?sig=ab%2FC"
     let json: [String: Any] = [
-      "media_extended": [
-        ["type": "video", "url": videoURL]
-      ]
+      "media_extended": [first, second, first, third].map { ["type": "video", "url": $0] }
     ]
 
     let summary = TwitterStatusResponseParser.mediaSummary(from: json)
 
     XCTAssertTrue(summary.hasVideo)
-    XCTAssertEqual(summary.candidateURLs.map(\.absoluteString), [videoURL])
+    XCTAssertEqual(summary.candidateURLs.map(\.absoluteString), [first, second, third])
+    XCTAssertNil(summary.preview?.imageURL)
   }
 
   func testQuotedVideoIsUsedOnlyWhenTheOuterPostHasNoMedia() {

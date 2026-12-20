@@ -68,9 +68,7 @@ struct LinkstrAppMain: App {
 
     let tabBar = UITabBar.appearance()
     tabBar.standardAppearance = tabBarAppearance
-    if #available(iOS 15.0, *) {
-      tabBar.scrollEdgeAppearance = tabBarAppearance
-    }
+    tabBar.scrollEdgeAppearance = tabBarAppearance
     tabBar.tintColor = accentColor
     tabBar.unselectedItemTintColor = secondaryColor
   }
@@ -172,7 +170,7 @@ final class AppBootstrapState: ObservableObject {
   typealias ContainerFactory = (_ schema: Schema, _ isStoredInMemoryOnly: Bool) throws ->
     ModelContainer
   typealias SessionFactory = @MainActor (_ modelContext: ModelContext) -> AppSession
-  private static let schema = Schema([
+  static let schema = Schema([
     PrivatePreferenceEntity.self,
     AccountStateEntity.self,
     ContactEntity.self,

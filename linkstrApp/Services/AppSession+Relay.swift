@@ -216,9 +216,8 @@ extension AppSession {
 
   @discardableResult
   func addRelay(url: String) -> Bool {
-    guard let parsedURL = normalizedRelayURL(from: url)
-    else {
-      composeError = "enter a valid relay url (ws:// or wss://)."
+    guard let parsedURL = RelayStore.validatedURL(from: url) else {
+      composeError = Self.invalidRelayAddressMessage
       return false
     }
     return performRelayMutation {
@@ -259,17 +258,5 @@ extension AppSession {
     return true
   }
 
-  func normalizedRelayURL(from raw: String) -> URL? {
-    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return nil }
-    guard let components = URLComponents(string: trimmed),
-      let scheme = components.scheme?.lowercased(),
-      scheme == "ws" || scheme == "wss",
-      let host = components.host,
-      !host.isEmpty
-    else {
-      return nil
-    }
-    return components.url
-  }
+  static let invalidRelayAddressMessage = "enter a wss:// or ws:// relay address without a username or password."
 }

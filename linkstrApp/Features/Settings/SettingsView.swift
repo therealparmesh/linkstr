@@ -187,7 +187,7 @@ struct SettingsView: View {
         .linkstrInputField()
 
       if showsRelayAddressError {
-        Text("enter a relay address starting with wss:// or ws://.")
+        Text(AppSession.invalidRelayAddressMessage)
           .font(LinkstrTheme.font(.footnote))
           .foregroundStyle(LinkstrTheme.destructive)
       }
@@ -275,7 +275,7 @@ struct SettingsView: View {
 
   private func addRelayFromDraft() {
     guard !relayURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-    guard session.normalizedRelayURL(from: relayURL) != nil else {
+    guard RelayStore.validatedURL(from: relayURL) != nil else {
       showsRelayAddressError = true
       return
     }

@@ -10,37 +10,22 @@ final class SessionMembershipTimelineBuilderTests: XCTestCase {
 
     let changes = SessionMembershipTimelineBuilder.changes(
       from: [
-        SessionMembershipTimelineInterval(
-          memberPubkey: "alice",
-          startAt: baseline,
-          endAt: nil
-        ),
-        SessionMembershipTimelineInterval(
-          memberPubkey: "bob",
-          startAt: baseline,
-          endAt: removedAt
-        ),
-        SessionMembershipTimelineInterval(
-          memberPubkey: "carol",
-          startAt: addedAt,
-          endAt: nil
-        )
+        .init(memberPubkey: "alice", startAt: baseline, endAt: removedAt),
+        // The winning update kept Alice in the session at the same instant.
+        .init(memberPubkey: "alice", startAt: removedAt, endAt: nil),
+        .init(memberPubkey: "bob", startAt: baseline, endAt: removedAt),
+        .init(memberPubkey: "bob", startAt: Date(timeIntervalSince1970: 105), endAt: nil),
+        // Two devices observed the same membership at different times.
+        .init(memberPubkey: "bob", startAt: Date(timeIntervalSince1970: 110), endAt: removedAt),
+        .init(memberPubkey: "carol", startAt: addedAt, endAt: nil)
       ]
     )
 
     XCTAssertEqual(
       changes,
       [
-        SessionMembershipTimelineChange(
-          memberPubkey: "bob",
-          timestamp: removedAt,
-          kind: .left
-        ),
-        SessionMembershipTimelineChange(
-          memberPubkey: "carol",
-          timestamp: addedAt,
-          kind: .joined
-        )
+        .init(memberPubkey: "bob", timestamp: removedAt, kind: .left),
+        .init(memberPubkey: "carol", timestamp: addedAt, kind: .joined)
       ]
     )
   }
@@ -52,37 +37,17 @@ final class SessionMembershipTimelineBuilderTests: XCTestCase {
 
     let changes = SessionMembershipTimelineBuilder.changes(
       from: [
-        SessionMembershipTimelineInterval(
-          memberPubkey: "alice",
-          startAt: baseline,
-          endAt: nil
-        ),
-        SessionMembershipTimelineInterval(
-          memberPubkey: "bob",
-          startAt: baseline,
-          endAt: removedAt
-        ),
-        SessionMembershipTimelineInterval(
-          memberPubkey: "bob",
-          startAt: readdedAt,
-          endAt: nil
-        )
+        .init(memberPubkey: "alice", startAt: baseline, endAt: nil),
+        .init(memberPubkey: "bob", startAt: baseline, endAt: removedAt),
+        .init(memberPubkey: "bob", startAt: readdedAt, endAt: nil)
       ]
     )
 
     XCTAssertEqual(
       changes,
       [
-        SessionMembershipTimelineChange(
-          memberPubkey: "bob",
-          timestamp: removedAt,
-          kind: .left
-        ),
-        SessionMembershipTimelineChange(
-          memberPubkey: "bob",
-          timestamp: readdedAt,
-          kind: .joined
-        )
+        .init(memberPubkey: "bob", timestamp: removedAt, kind: .left),
+        .init(memberPubkey: "bob", timestamp: readdedAt, kind: .joined)
       ]
     )
   }

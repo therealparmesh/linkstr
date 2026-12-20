@@ -2,10 +2,6 @@ import Foundation
 import NostrSDK
 import SwiftData
 
-#if canImport(UIKit)
-  import UIKit
-#endif
-
 enum RelayMutationDefaults {
   static let timeoutSeconds: TimeInterval = 12
   static let pollIntervalSeconds: TimeInterval = 0.25
@@ -19,7 +15,6 @@ struct SessionSnapshotParams {
   let memberPubkeys: [String]
   let updatedAt: Date
   let eventID: String
-  var isArchived: Bool?
 }
 
 enum AppSessionTimingDefaults {
@@ -54,10 +49,6 @@ final class AppSession: ObservableObject {
   struct RelayRuntimeStatus {
     var status: RelayHealthStatus
     var message: String?
-  }
-
-  struct PendingMetadataRefresh {
-    let storageID: String
   }
 
   struct PendingIncomingMessage {
@@ -178,11 +169,6 @@ final class AppSession: ObservableObject {
     }
   }
 
-  struct ValidatedSessionCreateInputs {
-    let sessionID: String
-    let members: [String]
-  }
-
   struct ValidatedReactionInputs {
     let sessionID: String
     let postID: String
@@ -232,7 +218,7 @@ final class AppSession: ObservableObject {
   let relaySendTimeoutMessage = "couldn’t reconnect to relays in time. try again."
   var hasShownOfflineToastForCurrentOutage = false
   var isForeground = false
-  var pendingMetadataRefreshes: [PendingMetadataRefresh] = []
+  var pendingMetadataRefreshes: [String] = []
   var pendingMetadataRefreshHead = 0
   var enqueuedMetadataStorageIDs = Set<String>()
   var metadataRefreshTask: Task<Void, Never>?
@@ -258,8 +244,7 @@ final class AppSession: ObservableObject {
   var remoteProfileLookups: [UUID: (keys: [String], timeout: Task<Void, Never>)] = [:]
   var pendingIncomingMessages: [PendingIncomingMessage] = []
   var isDrainingPendingIncomingMessages = false
-  var memberIntervalCache: [String: [SessionMemberIntervalEntity]] = [:]
-  var memberIntervalCacheLegacy: [String: SessionMemberEntity?] = [:]
+  var membershipCache: [String: SessionMembership] = [:]
   var isBooting = false
   var isRetryingIdentityLoad = false
   var lastRegisteredPushDeviceSignature: String?

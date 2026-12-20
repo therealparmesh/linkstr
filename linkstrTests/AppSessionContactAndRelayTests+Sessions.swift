@@ -264,8 +264,6 @@ extension AppSessionContactAndRelayTests {
     let rootInTargetSession = try makeMessage(
       eventID: "root-1",
       conversationID: conversationID,
-      rootID: "root-1",
-      kind: .root,
       senderPubkey: "sender-a",
       receiverPubkey: "sender-b",
       ownerPubkey: ownerPubkey
@@ -273,8 +271,6 @@ extension AppSessionContactAndRelayTests {
     let rootInDifferentSession = try makeMessage(
       eventID: "root-2",
       conversationID: "session-other",
-      rootID: "root-2",
-      kind: .root,
       senderPubkey: "sender-b",
       receiverPubkey: "sender-a",
       ownerPubkey: ownerPubkey
@@ -293,34 +289,6 @@ extension AppSessionContactAndRelayTests {
     XCTAssertFalse(rootInDifferentSession.isArchived)
   }
 
-  func testUpsertSessionPreservesExistingNameWhenTouchingOlderEvent() throws {
-    let (session, container) = try makeSession()
-    try session.identityService.createNewIdentity()
-    let ownerPubkey = try XCTUnwrap(session.identityService.pubkeyHex)
-    let store = SessionMessageStore(modelContext: container.mainContext)
-
-    let newerDate = Date(timeIntervalSince1970: 200)
-    let olderDate = Date(timeIntervalSince1970: 100)
-
-    _ = try store.upsertSession(
-      ownerPubkey: ownerPubkey,
-      sessionID: "session-name-upgrade",
-      name: "Fallback Name",
-      createdByPubkey: ownerPubkey,
-      updatedAt: newerDate
-    )
-    let updated = try store.upsertSession(
-      ownerPubkey: ownerPubkey,
-      sessionID: "session-name-upgrade",
-      name: "Canonical Session Name",
-      createdByPubkey: ownerPubkey,
-      updatedAt: olderDate
-    )
-
-    XCTAssertEqual(updated.name, "Fallback Name")
-    XCTAssertEqual(updated.updatedAt, newerDate)
-  }
-
   func testMarkRootPostReadMarksOnlyInboundRootForThatPost() throws {
     let (session, container) = try makeSession()
     try session.identityService.createNewIdentity()
@@ -328,43 +296,25 @@ extension AppSessionContactAndRelayTests {
     let peerPubkey = try TestKeyMaterialFactory.makePubkeyHex()
     let conversationID = "session-mark-root"
 
-    let inboundTargetRoot = try makeMessage(
-      eventID: "root-inbound-target",
-      conversationID: conversationID,
-      rootID: "root-target",
-      kind: .root,
-      senderPubkey: peerPubkey,
-      receiverPubkey: myPubkey,
-      ownerPubkey: myPubkey
-    )
-    let outboundTargetRoot = try makeMessage(
-      eventID: "root-outbound-target",
-      conversationID: conversationID,
-      rootID: "root-target",
-      kind: .root,
-      senderPubkey: myPubkey,
-      receiverPubkey: peerPubkey,
-      ownerPubkey: myPubkey
-    )
-    let inboundOtherRoot = try makeMessage(
-      eventID: "root-inbound-other",
-      conversationID: conversationID,
-      rootID: "root-other",
-      kind: .root,
-      senderPubkey: peerPubkey,
-      receiverPubkey: myPubkey,
-      ownerPubkey: myPubkey
-    )
-    container.mainContext.insert(inboundTargetRoot)
-    container.mainContext.insert(outboundTargetRoot)
-    container.mainContext.insert(inboundOtherRoot)
+    let inbound = try makeMessage(
+      eventID: "inbound", conversationID: conversationID, senderPubkey: peerPubkey, ownerPubkey: myPubkey)
+    let outbound = try makeMessage(
+      eventID: "outbound", conversationID: conversationID, senderPubkey: myPubkey, ownerPubkey: myPubkey)
+    let other = try makeMessage(
+      eventID: "other", conversationID: conversationID, senderPubkey: peerPubkey, ownerPubkey: myPubkey)
+    let reply = try makeMessage(
+      eventID: "old-reply", conversationID: conversationID, senderPubkey: peerPubkey, ownerPubkey: myPubkey)
+    reply.kindRaw = "reply"
+    reply.rootID = inbound.rootID
+    [inbound, outbound, other, reply].forEach(container.mainContext.insert)
     try container.mainContext.save()
 
-    session.markRootPostRead(postID: "root-target")
+    session.markRootPostRead(postID: inbound.rootID)
+    session.markRootPostRead(postID: outbound.rootID)
 
-    XCTAssertNotNil(inboundTargetRoot.readAt)
-    XCTAssertNil(outboundTargetRoot.readAt)
-    XCTAssertNil(inboundOtherRoot.readAt)
+    XCTAssertNotNil(inbound.readAt)
+    XCTAssertNil(outbound.readAt)
+    XCTAssertNil(other.readAt)
+    XCTAssertNil(reply.readAt)
   }
-
 }

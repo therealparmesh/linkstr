@@ -63,24 +63,6 @@ extension AppSession {
     }
   }
 
-  func discardPendingIncomingSessionData(sessionID: String) {
-    pendingIncomingMessages.removeAll { pending in
-      pending.incoming.payload.conversationID.trimmingCharacters(in: .whitespacesAndNewlines)
-        == sessionID
-    }
-  }
-
-  func discardPendingIncomingSessionDependents(sessionID: String) {
-    pendingIncomingMessages.removeAll { pending in
-      let payload = pending.incoming.payload
-      guard payload.conversationID.trimmingCharacters(in: .whitespacesAndNewlines) == sessionID
-      else {
-        return false
-      }
-      return payload.kind != .sessionDelete
-    }
-  }
-
   func drainPendingIncomingMessagesIfNeeded() {
     guard !isDrainingPendingIncomingMessages else { return }
     guard !pendingIncomingMessages.isEmpty else { return }
@@ -144,69 +126,22 @@ extension AppSession {
     -> IncomingPersistenceOutcome
   {
     guard let ownerPubkey = identityService.pubkeyHex else { return .ignored }
-    guard let validated = validatedSessionMembersInputs(incoming),
-      incoming.payload.kind != .sessionCreate || validated.members.contains(ownerPubkey)
-    else {
-      return .ignored
-    }
+    let sessionID = incoming.payload.conversationID.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !sessionID.isEmpty, let members = incoming.payload.normalizedMemberPubkeys(),
+      incoming.payload.kind != .sessionCreate || members.contains(ownerPubkey)
+    else { return .ignored }
 
     do {
-      guard try !hasDeletedSession(ownerPubkey: ownerPubkey, sessionID: validated.sessionID) else {
-        return .ignored
-      }
-      let existing = try messageStore.session(
-        sessionID: validated.sessionID, ownerPubkey: ownerPubkey)
-      if let existing {
-        guard existing.createdByPubkey == incoming.senderPubkey else { return .ignored }
-        guard
-          try messageStore.shouldApplyMemberSnapshot(
-            ownerPubkey: ownerPubkey,
-            sessionID: validated.sessionID,
-            updatedAt: incoming.createdAt,
-            eventID: incoming.eventID
-          )
-        else {
-          return .ignored
-        }
-      } else {
-        guard validated.members.contains(ownerPubkey) else { return .ignored }
-      }
-
-      guard
-        try applySessionSnapshotLocally(
-          SessionSnapshotParams(
-            ownerPubkey: ownerPubkey,
-            sessionID: validated.sessionID,
-            createdByPubkey: incoming.senderPubkey,
-            sessionName: normalizedSessionName(incoming.payload.sessionName),
-            memberPubkeys: validated.members,
-            updatedAt: incoming.createdAt,
-            eventID: incoming.eventID,
-            isArchived: incoming.payload.kind == .sessionCreate ? nil : existing?.isArchived
-          )) != nil
-      else {
-        return .ignored
-      }
-      return .applied
+      let applied = try applySessionSnapshotLocally(
+        SessionSnapshotParams(
+          ownerPubkey: ownerPubkey, sessionID: sessionID, createdByPubkey: incoming.senderPubkey,
+          sessionName: incoming.payload.sessionName, memberPubkeys: members,
+          updatedAt: incoming.createdAt, eventID: incoming.eventID))
+      return applied ? .applied : .ignored
     } catch {
       reportIncomingPersistenceError(error)
       return .ignored
     }
-  }
-
-  func validatedSessionMembersInputs(
-    _ incoming: ReceivedDirectMessage
-  ) -> ValidatedSessionCreateInputs? {
-    let sessionID = incoming.payload.conversationID.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !sessionID.isEmpty else { return nil }
-    guard
-      let members = incoming.payload.normalizedMemberPubkeys(),
-      !members.isEmpty
-    else {
-      return nil
-    }
-    guard members.contains(incoming.senderPubkey) else { return nil }
-    return ValidatedSessionCreateInputs(sessionID: sessionID, members: members)
   }
 
   func persistIncomingSessionDelete(_ incoming: ReceivedDirectMessage)
@@ -228,32 +163,28 @@ extension AppSession {
       }
       guard authorityPubkey == incoming.senderPubkey else { return .ignored }
 
-      let didApply = try messageStore.applySessionDeletion(
+      try messageStore.applySessionDeletion(
         ownerPubkey: ownerPubkey,
         sessionID: sessionID,
         deletedByPubkey: incoming.senderPubkey,
         updatedAt: incoming.createdAt,
         eventID: incoming.eventID
       )
-      let tombstoneExists = try hasDeletedSession(
-        ownerPubkey: ownerPubkey,
-        sessionID: sessionID
-      )
-      let isDeleted = didApply || tombstoneExists
-      if isDeleted {
-        applySessionDeletionSideEffects(sessionID: sessionID)
-        return .applied
-      }
-      return .ignored
+      applySessionDeletionSideEffects(sessionID: sessionID, keepPendingDeletions: true)
+      return .applied
     } catch {
       reportIncomingPersistenceError(error)
       return .ignored
     }
   }
 
-  func applySessionDeletionSideEffects(sessionID: String) {
-    discardPendingIncomingSessionDependents(sessionID: sessionID)
-    invalidateMemberIntervalCache(sessionID: sessionID)
+  func applySessionDeletionSideEffects(sessionID: String, keepPendingDeletions: Bool) {
+    pendingIncomingMessages.removeAll { pending in
+      let payload = pending.incoming.payload
+      return (!keepPendingDeletions || payload.kind != .sessionDelete)
+        && payload.conversationID.trimmingCharacters(in: .whitespacesAndNewlines) == sessionID
+    }
+    membershipCache[sessionID] = nil
     if pendingSessionNavigationRequest?.sessionID == sessionID {
       pendingSessionNavigationRequest = nil
     }

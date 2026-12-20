@@ -81,8 +81,6 @@ extension AppSessionMutationTests {
     let rootPost = try makeMessage(
       eventID: "root-delete-fanout",
       conversationID: "session-delete-fanout",
-      rootID: "root-delete-fanout",
-      kind: .root,
       senderPubkey: fixture.myPubkey,
       receiverPubkey: fixture.activePeerPubkey,
       ownerPubkey: fixture.myPubkey,
@@ -130,8 +128,6 @@ extension AppSessionMutationTests {
     let rootPost = try makeMessage(
       eventID: "root-delete-files",
       conversationID: sessionID,
-      rootID: "root-delete-files",
-      kind: .root,
       senderPubkey: myPubkey,
       receiverPubkey: peerPubkey,
       ownerPubkey: myPubkey
@@ -177,8 +173,6 @@ extension AppSessionMutationTests {
     let rootPost = try makeMessage(
       eventID: "root-delete-unmanaged-files",
       conversationID: sessionID,
-      rootID: "root-delete-unmanaged-files",
-      kind: .root,
       senderPubkey: myPubkey,
       receiverPubkey: peerPubkey,
       ownerPubkey: myPubkey
@@ -221,8 +215,6 @@ extension AppSessionMutationTests {
     let rootPost = try makeMessage(
       eventID: "legacy-root-delete",
       conversationID: "session-delete-legacy-root",
-      rootID: "legacy-root-delete",
-      kind: .root,
       senderPubkey: myPubkey,
       receiverPubkey: peerPubkey,
       ownerPubkey: myPubkey

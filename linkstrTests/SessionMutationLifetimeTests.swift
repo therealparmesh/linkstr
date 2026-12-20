@@ -155,7 +155,7 @@ final class SessionMutationLifetimeTests: AppSessionTestCase {
       in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner]
     )
     let post = try makeMessage(
-      eventID: "existing-post", conversationID: target.sessionID, rootID: "existing-post",
+      eventID: "existing-post", conversationID: target.sessionID,
       senderPubkey: owner, ownerPubkey: owner, publishedTransportEventIDs: transportIDs
     )
     container.mainContext.insert(post)
@@ -200,9 +200,11 @@ final class SessionMutationLifetimeTests: AppSessionTestCase {
       let (target, post) = try insertTargets(in: container, owner: owner)
       let deletion = Task { await perform(operation, session: session, target: target, post: post) }
       await fulfillment(of: [relay.waiting], timeout: asyncExpectationTimeoutSeconds)
-      try session.messageStore.applyMemberSnapshot(
-        ownerPubkey: owner, sessionID: target.sessionID, memberPubkeys: [owner, peer],
-        updatedAt: .now, eventID: "change")
+      XCTAssertTrue(
+        try session.applySessionSnapshotLocally(
+          .init(
+            ownerPubkey: owner, sessionID: target.sessionID, createdByPubkey: target.createdByPubkey, sessionName: nil,
+            memberPubkeys: [owner, peer], updatedAt: .now, eventID: "change")))
       XCTAssertTrue(post.appendPublishedTransportEventIDs(["synced-wrapper"]))
       try container.mainContext.save()
       relay.connected = true

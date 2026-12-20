@@ -51,66 +51,30 @@ extension AppSessionIngestTests {
     XCTAssertEqual(posts["outgoing"]?.readAt, Date(timeIntervalSince1970: 20))
   }
 
-  func testInitialHistoricalRestoreIntoEmptyStoreMarksInboundRootsRead() throws {
+  func testOnlyHistoricalPostsDuringTheInitialEmptyStoreRestoreStartRead() throws {
     let (session, container) = try makeSession()
     try session.identityService.createNewIdentity()
-    let myPubkey = try XCTUnwrap(session.identityService.pubkeyHex)
-    let creatorPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let peerPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let sessionID = "session-initial-historical-read"
-
+    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    let creator = try TestKeyMaterialFactory.makePubkeyHex()
+    let peer = try TestKeyMaterialFactory.makePubkeyHex()
     ingestSessionCreate(
-      session,
-      IngestOp(
-        id: "session-create-initial-historical-read", sender: creatorPubkey, time: 1900,
-        sessionID: sessionID),
-      name: "Initial Historical Read",
-      members: [creatorPubkey, myPubkey, peerPubkey], source: .historical)
+      session, IngestOp(id: "create", sender: creator, time: 100, sessionID: "history"),
+      name: "History", members: [creator, owner, peer], source: .historical)
+
     ingestRoot(
-      session,
-      IngestOp(
-        id: "root-initial-historical-read", sender: peerPubkey, time: 1905, sessionID: sessionID),
-      url: "https://example.com/initial-historical-read",
-      source: .historical)
-
-    let message = try XCTUnwrap(
-      fetchMessages(in: container.mainContext).first)
-    XCTAssertEqual(message.eventID, "root-initial-historical-read")
-    XCTAssertNotNil(message.readAt)
-  }
-
-  func testHistoricalReplayAfterInitialRestoreCompletionLeavesInboundRootsUnread() async throws {
-    let (session, container) = try makeSession()
-    try session.identityService.createNewIdentity()
-    session.startNostrIfPossible()
-    let myPubkey = try XCTUnwrap(session.identityService.pubkeyHex)
-    let creatorPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let peerPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let sessionID = "session-post-restore-historical-unread"
-
-    ingestSessionCreate(
-      session,
-      IngestOp(
-        id: "session-create-post-restore-historical-unread", sender: creatorPubkey, time: 1910,
-        sessionID: sessionID),
-      name: "Post Restore Historical Unread",
-      members: [creatorPubkey, myPubkey, peerPubkey], source: .historical)
-
+      session, IngestOp(id: "live", sender: peer, time: 400, sessionID: "history"),
+      url: "https://example.com/live")
+    ingestRoot(
+      session, IngestOp(id: "initial", sender: peer, time: 200, sessionID: "history"),
+      url: "https://example.com/initial", source: .historical)
     session.finishInitialHistoricalRestore()
-
     ingestRoot(
-      session,
-      IngestOp(
-        id: "root-post-restore-historical-unread", sender: peerPubkey, time: 1915,
-        sessionID: sessionID),
-      url: "https://example.com/post-restore-historical-unread",
-      source: .historical)
+      session, IngestOp(id: "late", sender: peer, time: 300, sessionID: "history"),
+      url: "https://example.com/late", source: .historical)
 
-    let message = try XCTUnwrap(
-      fetchMessages(in: container.mainContext).first)
-    XCTAssertEqual(
-      message.eventID, "root-post-restore-historical-unread")
-    XCTAssertNil(message.readAt)
+    let posts = try fetchMessages(in: container.mainContext)
+    XCTAssertEqual(Set(posts.map(\.eventID)), ["initial", "live", "late"])
+    XCTAssertEqual(posts.filter { $0.readAt != nil }.map(\.eventID), ["initial"])
   }
 
   func testIngestReactionDoesNotAffectRootReadState() throws {
@@ -145,35 +109,6 @@ extension AppSessionIngestTests {
       rootID: rootID, emoji: "🔥")
 
     XCTAssertEqual(root.readAt, expectedReadAt)
-  }
-
-  func testLiveIncomingRootDuringInitialHistoricalRestoreStillStartsUnread() throws {
-    let (session, container) = try makeSession()
-    try session.identityService.createNewIdentity()
-    let myPubkey = try XCTUnwrap(session.identityService.pubkeyHex)
-    let creatorPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let peerPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let sessionID = "session-live-during-initial-historical-restore"
-
-    ingestSessionCreate(
-      session,
-      IngestOp(
-        id: "session-create-live-during-initial-historical-restore", sender: creatorPubkey,
-        time: 1920, sessionID: sessionID),
-      name: "Live During Initial Historical Restore",
-      members: [creatorPubkey, myPubkey, peerPubkey], source: .historical)
-    ingestRoot(
-      session,
-      IngestOp(
-        id: "root-live-during-initial-historical-restore", sender: peerPubkey, time: 1925,
-        sessionID: sessionID),
-      url: "https://example.com/live-during-initial-historical-restore")
-
-    let message = try XCTUnwrap(
-      fetchMessages(in: container.mainContext).first)
-    XCTAssertEqual(
-      message.eventID, "root-live-during-initial-historical-restore")
-    XCTAssertNil(message.readAt)
   }
 
   func testIngestRejectsReactionsFromRemovedMembersIncludingBackdatedEvents() throws {

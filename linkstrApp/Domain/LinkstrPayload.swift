@@ -116,9 +116,7 @@ struct LinkstrPayload: Codable, Hashable {
     guard !trimmedName.isEmpty else {
       throw LinkstrPayloadError.invalidSessionName
     }
-    guard let memberPubkeys = normalizedMemberPubkeys(), !memberPubkeys.isEmpty else {
-      throw LinkstrPayloadError.invalidMembers
-    }
+    try validateSessionMembers()
   }
 
   private func validateSessionMembers() throws {
@@ -128,10 +126,7 @@ struct LinkstrPayload: Codable, Hashable {
   }
 
   private func validateReaction() throws {
-    let trimmedRootID = rootID.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmedRootID.isEmpty else {
-      throw LinkstrPayloadError.invalidRootID
-    }
+    try validateRequiresRootID()
     let trimmedEmoji = emoji?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     guard !trimmedEmoji.isEmpty else {
       throw LinkstrPayloadError.invalidReactionEmoji

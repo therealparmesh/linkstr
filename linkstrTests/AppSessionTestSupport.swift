@@ -102,20 +102,7 @@ class AppSessionTestCase: XCTestCase {
       return overrides
     }()
   ) throws -> (AppSession, ModelContainer) {
-    let schema = Schema([
-      PrivatePreferenceEntity.self,
-      AccountStateEntity.self,
-      ContactEntity.self,
-      FollowRelationshipEntity.self,
-      RelayEntity.self,
-      SessionEntity.self,
-      SessionMemberEntity.self,
-      SessionMemberIntervalEntity.self,
-      SessionReactionEntity.self,
-      SessionDeletionTombstoneEntity.self,
-      SessionPostDeletionEntity.self,
-      SessionMessageEntity.self
-    ])
+    let schema = AppBootstrapState.schema
     let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
     let container = try ModelContainer(for: schema, configurations: [configuration])
     modelContainers.append(container)
@@ -234,56 +221,29 @@ class AppSessionTestCase: XCTestCase {
       .appendingPathComponent("\(prefix)-\(UUID().uuidString).\(fileExtension)")
   }
 
-  struct MessageSpec {
-    var eventID: String
-    var conversationID: String
-    var rootID: String
-    var kind: SessionMessageKind
-    var senderPubkey: String
-    var receiverPubkey: String?
-    var ownerPubkey: String
-    var publishedTransportEventIDs: [String] = []
-  }
-
-  func makeMessage(_ spec: MessageSpec) throws -> SessionMessageEntity {
-    try SessionMessageEntity(
-      eventID: spec.eventID,
-      ownerPubkey: spec.ownerPubkey,
-      conversationID: spec.conversationID,
-      rootID: spec.rootID,
-      kind: spec.kind,
-      senderPubkey: spec.senderPubkey,
-      receiverPubkey: spec.receiverPubkey,
-      url: "https://example.com/\(spec.eventID)",
-      note: "note-\(spec.eventID)",
-      timestamp: .now,
-      readAt: nil,
-      linkType: .generic,
-      publishedTransportEventIDs: spec.publishedTransportEventIDs
-    )
-  }
-
   func makeMessage(
     eventID: String,
     conversationID: String,
-    rootID: String,
-    kind: SessionMessageKind = .root,
     senderPubkey: String,
     receiverPubkey: String? = nil,
     ownerPubkey: String,
     publishedTransportEventIDs: [String] = []
   ) throws -> SessionMessageEntity {
-    try makeMessage(
-      MessageSpec(
-        eventID: eventID,
-        conversationID: conversationID,
-        rootID: rootID,
-        kind: kind,
-        senderPubkey: senderPubkey,
-        receiverPubkey: receiverPubkey,
-        ownerPubkey: ownerPubkey,
-        publishedTransportEventIDs: publishedTransportEventIDs
-      ))
+    try SessionMessageEntity(
+      eventID: eventID,
+      ownerPubkey: ownerPubkey,
+      conversationID: conversationID,
+      rootID: eventID,
+      kind: .root,
+      senderPubkey: senderPubkey,
+      receiverPubkey: receiverPubkey,
+      url: "https://example.com/\(eventID)",
+      note: "note-\(eventID)",
+      timestamp: .now,
+      readAt: nil,
+      linkType: .generic,
+      publishedTransportEventIDs: publishedTransportEventIDs
+    )
   }
 }
 

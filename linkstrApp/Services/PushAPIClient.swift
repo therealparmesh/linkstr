@@ -166,19 +166,13 @@ final class PushAPIClient {
     let nonce = UUID().uuidString.lowercased()
     let authEvent = try NostrEvent.Builder<NostrEvent>(kind: .unknown(27235))
       .content("")
-      .appendTags(try customTag(name: "method", value: method))
-      .appendTags(try customTag(name: "path", value: path))
-      .appendTags(try customTag(name: "payload_sha256", value: payloadHashHex))
-      .appendTags(try customTag(name: "nonce", value: nonce))
+      .appendTags(try Tag.custom(name: "method", value: method))
+      .appendTags(try Tag.custom(name: "path", value: path))
+      .appendTags(try Tag.custom(name: "payload_sha256", value: payloadHashHex))
+      .appendTags(try Tag.custom(name: "nonce", value: nonce))
       .build(signedBy: keypair)
     let authData = try JSONEncoder().encode(authEvent)
     return "Nostr \(authData.base64EncodedString())"
-  }
-
-  private func customTag(name: String, value: String) throws -> Tag {
-    let rawTag = [name, value]
-    let data = try JSONEncoder().encode(rawTag)
-    return try JSONDecoder().decode(Tag.self, from: data)
   }
 
   private struct ServerErrorResponse: Decodable {

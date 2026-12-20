@@ -150,10 +150,7 @@ extension AppSessionAccountAndStorageTests {
     let message = try makeMessage(
       eventID: "message-thumbnail",
       conversationID: "conversation-thumbnail",
-      rootID: "message-thumbnail",
-      kind: .root,
       senderPubkey: "peer",
-      receiverPubkey: ownerPubkey,
       ownerPubkey: ownerPubkey
     )
     try message.setMetadata(title: "Title", thumbnailURL: thumbnailURL.path)
@@ -178,10 +175,7 @@ extension AppSessionAccountAndStorageTests {
     let message = try makeMessage(
       eventID: "message-video",
       conversationID: "conversation-video",
-      rootID: "message-video",
-      kind: .root,
       senderPubkey: "peer",
-      receiverPubkey: ownerPubkey,
       ownerPubkey: ownerPubkey
     )
     message.cachedMediaPath = cachedMediaURL.path
@@ -211,10 +205,7 @@ extension AppSessionAccountAndStorageTests {
     let message = try makeMessage(
       eventID: "message-unmanaged-thumbnail",
       conversationID: "conversation-unmanaged-thumbnail",
-      rootID: "message-unmanaged-thumbnail",
-      kind: .root,
       senderPubkey: "peer",
-      receiverPubkey: ownerPubkey,
       ownerPubkey: ownerPubkey
     )
     try message.setMetadata(title: "Title", thumbnailURL: thumbnailURL.path)

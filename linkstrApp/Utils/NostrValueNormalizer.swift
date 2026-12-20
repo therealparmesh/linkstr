@@ -2,6 +2,10 @@ import Foundation
 import NostrSDK
 
 enum NostrValueNormalizer {
+  static func timestamp(_ date: Date) -> Int64? {
+    Int64(exactly: date.timeIntervalSince1970.rounded(.towardZero))
+  }
+
   static func normalizedEventID(_ candidate: String?) -> String? {
     guard let candidate else { return nil }
     let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -97,5 +101,12 @@ enum NostrValueNormalizer {
       return true
     }
     return incomingToken > currentToken
+  }
+}
+
+extension Tag {
+  // The SDK exposes Codable but keeps its initializer for arbitrary tag names internal.
+  static func custom(name: String, value: String) throws -> Tag {
+    try JSONDecoder().decode(Tag.self, from: JSONEncoder().encode([name, value]))
   }
 }

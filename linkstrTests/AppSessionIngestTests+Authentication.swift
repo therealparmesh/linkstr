@@ -15,10 +15,8 @@ extension AppSessionIngestTests {
   func testForgedMembershipCannotChangeFutureMessageRecipients() async throws {
     let fixture = try await makeAuthenticatedSession()
     let session = fixture.session
-    let container = fixture.container
     let creator = fixture.creator
     let attacker = fixture.attacker
-    defer { withExtendedLifetime(container) {} }
     let owner = try XCTUnwrap(session.identityService.pubkeyHex)
     defer { try? LocalDataCrypto.shared.clearKey(ownerPubkey: owner) }
     let newcomer = try XCTUnwrap(Keypair())
@@ -53,7 +51,6 @@ extension AppSessionIngestTests {
     let container = fixture.container
     let creator = fixture.creator
     let attacker = fixture.attacker
-    defer { withExtendedLifetime(container) {} }
     let owner = try XCTUnwrap(session.identityService.pubkeyHex)
     defer { try? LocalDataCrypto.shared.clearKey(ownerPubkey: owner) }
     let root = try await deliverAuthenticatedPayload(

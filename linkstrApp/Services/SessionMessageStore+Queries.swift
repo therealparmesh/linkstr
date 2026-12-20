@@ -11,7 +11,7 @@ extension SessionMessageStore {
     return try modelContext.fetch(descriptor).first
   }
 
-  func knownSessionTransportEventIDs(ownerPubkey: String, sessionID: String) throws -> [String] {
+  func sessionPostHistory(ownerPubkey: String, sessionID: String) throws -> (hasPosts: Bool, transportIDs: [String]) {
     let rootKindRaw = SessionMessageKind.root.rawValue
     let descriptor = FetchDescriptor<SessionMessageEntity>(
       predicate: #Predicate {
@@ -21,21 +21,17 @@ extension SessionMessageStore {
       }
     )
     let messages = try modelContext.fetch(descriptor)
-    return NostrValueNormalizer.dedupedNormalizedEventIDs(
-      messages.flatMap(\.publishedTransportEventIDs)
-    )
+    let ids = NostrValueNormalizer.dedupedNormalizedEventIDs(messages.flatMap(\.publishedTransportEventIDs))
+    return (!messages.isEmpty, ids)
   }
 
-  func hasRootPosts(ownerPubkey: String, sessionID: String) throws -> Bool {
-    let rootKindRaw = SessionMessageKind.root.rawValue
-    let descriptor = FetchDescriptor<SessionMessageEntity>(
+  func hasDeletedPost(ownerPubkey: String, sessionID: String, rootID: String) throws -> Bool {
+    var request = FetchDescriptor<SessionPostDeletionEntity>(
       predicate: #Predicate {
-        $0.ownerPubkey == ownerPubkey
-          && $0.conversationID == sessionID
-          && $0.kindRaw == rootKindRaw
-      }
-    )
-    return !(try modelContext.fetch(descriptor)).isEmpty
+        $0.ownerPubkey == ownerPubkey && $0.sessionID == sessionID && $0.rootID == rootID
+      })
+    request.fetchLimit = 1
+    return try modelContext.fetchCount(request) > 0
   }
 
   func hasRootDeletion(
@@ -132,21 +128,19 @@ extension SessionMessageStore {
       ownerPubkey: ownerPubkey,
       eventID: rootID
     )
-    let descriptor = FetchDescriptor<SessionMessageEntity>(
-      predicate: #Predicate { $0.storageID == storageID }
-    )
-    guard let message = try modelContext.fetch(descriptor).first else { return nil }
-    guard message.conversationID == sessionID, message.kind == .root else { return nil }
+    guard let message = try message(storageID: storageID),
+      message.conversationID == sessionID, message.kind == .root
+    else { return nil }
     return message
   }
 
-  func markRootPostRead(postID: String, ownerPubkey: String, myPubkey: String) throws {
+  func markRootPostRead(postID: String, ownerPubkey: String) throws {
     let descriptor = FetchDescriptor<SessionMessageEntity>(
       predicate: #Predicate { $0.rootID == postID && $0.ownerPubkey == ownerPubkey }
     )
     let messages = try modelContext.fetch(descriptor)
 
-    let myPubkeyHash = LocalDataCrypto.shared.digestHex(myPubkey)
+    let myPubkeyHash = LocalDataCrypto.shared.digestHex(ownerPubkey)
     try markRead(
       messages.filter {
         $0.kind == .root && !$0.senderMatchesHash(myPubkeyHash) && $0.readAt == nil
@@ -175,66 +169,6 @@ extension SessionMessageStore {
       for message in messages { message.readAt = nil }
       throw error
     }
-  }
-
-  func memberIntervals(
-    sessionID: String,
-    ownerPubkey: String,
-    memberPubkeyHash: String
-  ) throws -> [SessionMemberIntervalEntity] {
-    let descriptor = FetchDescriptor<SessionMemberIntervalEntity>(
-      predicate: #Predicate {
-        $0.ownerPubkey == ownerPubkey
-          && $0.sessionID == sessionID
-          && $0.memberPubkeyHash == memberPubkeyHash
-      },
-      sortBy: [SortDescriptor(\.startAt)]
-    )
-    return try modelContext.fetch(descriptor)
-  }
-
-  func ensureOpenMemberInterval(
-    ownerPubkey: String,
-    sessionID: String,
-    memberPubkey: String,
-    startedAt: Date
-  ) throws -> Bool {
-    let memberHash = LocalDataCrypto.shared.digestHex(memberPubkey)
-    let intervals = try memberIntervals(
-      sessionID: sessionID,
-      ownerPubkey: ownerPubkey,
-      memberPubkeyHash: memberHash
-    )
-    if intervals.contains(where: { $0.endAt == nil }) {
-      return false
-    }
-
-    let interval = try SessionMemberIntervalEntity(
-      ownerPubkey: ownerPubkey,
-      sessionID: sessionID,
-      memberPubkey: memberPubkey,
-      startAt: startedAt
-    )
-    modelContext.insert(interval)
-    return true
-  }
-
-  func closeOpenMemberInterval(
-    sessionID: String,
-    ownerPubkey: String,
-    memberPubkeyHash: String,
-    endedAt: Date
-  ) throws -> Bool {
-    let intervals = try memberIntervals(
-      sessionID: sessionID,
-      ownerPubkey: ownerPubkey,
-      memberPubkeyHash: memberPubkeyHash
-    )
-    guard let openInterval = intervals.last(where: { $0.endAt == nil }) else {
-      return false
-    }
-    openInterval.endAt = max(openInterval.startAt, endedAt)
-    return true
   }
 
   func setSessionArchived(sessionID: String, ownerPubkey: String, archived: Bool) throws {
@@ -284,58 +218,39 @@ extension SessionMessageStore {
     return try modelContext.fetch(descriptor)
   }
 
+  func membership(sessionID: String, ownerPubkey: String) throws -> SessionMembership {
+    let members = try members(sessionID: sessionID, ownerPubkey: ownerPubkey, activeOnly: false)
+    let intervals = try modelContext.fetch(
+      FetchDescriptor<SessionMemberIntervalEntity>(
+        predicate: #Predicate { $0.ownerPubkey == ownerPubkey && $0.sessionID == sessionID },
+        sortBy: [SortDescriptor(\.startAt)]))
+    return SessionMembership(
+      members: Dictionary(members.map { ($0.memberPubkeyHash, $0) }, uniquingKeysWith: { first, _ in first }),
+      intervals: Dictionary(grouping: intervals, by: \.memberPubkeyHash),
+      snapshotDate: members.lazy.map(\.updatedAt).max() ?? .distantPast)
+  }
+
   func isMemberActive(
     sessionID: String,
     ownerPubkey: String,
     memberPubkey: String,
     at timestamp: Date = .now
   ) throws -> Bool {
-    guard let normalizedMemberPubkey = NostrValueNormalizer.normalizedPubkeyHex(memberPubkey) else {
-      throw NostrServiceError.invalidPubkey
-    }
-    let memberHash = LocalDataCrypto.shared.digestHex(normalizedMemberPubkey)
-    let intervals = try memberIntervals(
-      sessionID: sessionID,
-      ownerPubkey: ownerPubkey,
-      memberPubkeyHash: memberHash
-    )
-    if let matchingInterval = intervals.last(where: { $0.contains(timestamp) }) {
-      let intervalPubkey = matchingInterval.memberPubkey
-      return intervalPubkey == normalizedMemberPubkey
-    }
-
-    // Backward-compat fallback for legacy rows created before interval tracking.
-    let existingMembers = try members(
-      sessionID: sessionID,
-      ownerPubkey: ownerPubkey,
-      activeOnly: false
-    )
-    guard let legacyMember = existingMembers.first(where: { $0.memberPubkeyHash == memberHash })
-    else {
-      return false
-    }
-    guard legacyMember.updatedAt <= timestamp else { return false }
-    return legacyMember.isActive
+    try membership(sessionID: sessionID, ownerPubkey: ownerPubkey).isActive(memberPubkey, at: timestamp)
   }
 
   func shouldApplyMemberSnapshot(
-    ownerPubkey: String,
-    sessionID: String,
+    to session: SessionEntity,
     updatedAt: Date,
-    eventID: String? = nil
+    eventID: String?
   ) throws -> Bool {
-    guard let sessionEntity = try session(sessionID: sessionID, ownerPubkey: ownerPubkey) else {
-      return false
-    }
-    let existingMembers = try members(
-      sessionID: sessionID,
-      ownerPubkey: ownerPubkey,
-      activeOnly: false
-    )
-    let fallbackSnapshotUpdatedAt = existingMembers.map(\.updatedAt).max()
+    let currentDate =
+      try session.membershipStateUpdatedAt
+      ?? members(sessionID: session.sessionID, ownerPubkey: session.ownerPubkey, activeOnly: false).map(\.updatedAt)
+      .max()
     return NostrValueNormalizer.shouldApplyStateUpdate(
-      currentUpdatedAt: sessionEntity.membershipStateUpdatedAt ?? fallbackSnapshotUpdatedAt,
-      currentEventID: sessionEntity.membershipStateEventID,
+      currentUpdatedAt: currentDate,
+      currentEventID: session.membershipStateEventID,
       incomingUpdatedAt: updatedAt,
       incomingEventID: eventID
     )

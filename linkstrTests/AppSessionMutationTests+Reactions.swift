@@ -82,7 +82,6 @@ extension AppSessionMutationTests {
 
     XCTAssertEqual(results, [true, true])
     XCTAssertEqual(payloads.map(\.reactionActive), [true, false])
-    XCTAssertEqual(payloads.count, 2)
     let firstPayload = try XCTUnwrap(payloads.first)
     let lastPayload = try XCTUnwrap(payloads.last)
     XCTAssertGreaterThan(lastPayload.timestamp, firstPayload.timestamp)
@@ -95,7 +94,8 @@ extension AppSessionMutationTests {
     for relayRejects in [false, true] {
       var release: CheckedContinuation<Void, Never>?
       let started = expectation(description: "reaction publication started")
-      var pushCount = 0
+      let push = expectation(description: "stale reaction")
+      push.isInverted = true
       var sendCount = 0
       let (session, container) = try makeSession(
         disableNostrStartup: false, hasConnectedRelays: { true },
@@ -108,7 +108,7 @@ extension AppSessionMutationTests {
           if relayRejects { throw URLError(.cannotConnectToHost) }
           return SentPayloadReceipt(rumorEventID: "stale-reaction", publishedEventIDs: [])
         },
-        enqueuePushNotification: { _ in pushCount += 1 }
+        enqueuePushNotification: { _ in push.fulfill() }
       )
       try session.identityService.createNewIdentity()
       let owner = try XCTUnwrap(session.identityService.pubkeyHex)
@@ -122,14 +122,13 @@ extension AppSessionMutationTests {
       release?.resume()
       let didPublish = await publication.value
       let queuedDidPublish = await queued.value
-      await Task.yield()
+      await fulfillment(of: [push], timeout: 0.1)
 
       XCTAssertFalse(didPublish)
       XCTAssertFalse(queuedDidPublish)
       XCTAssertEqual(sendCount, 1)
       XCTAssertTrue(try fetchReactions(in: container.mainContext).isEmpty)
       XCTAssertEqual(session.composeError, "new account message")
-      XCTAssertEqual(pushCount, 0)
     }
   }
 
@@ -181,10 +180,11 @@ extension AppSessionMutationTests {
     -> SessionMessageEntity
   {
     let sessionEntity = try insertSessionFixture(
-      in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner]
+      in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner,
+      memberPubkeys: [owner, TestKeyMaterialFactory.makePubkeyHex()]
     )
     let post = try makeMessage(
-      eventID: "reaction-target", conversationID: sessionEntity.sessionID, rootID: "reaction-target",
+      eventID: "reaction-target", conversationID: sessionEntity.sessionID,
       senderPubkey: owner, ownerPubkey: owner
     )
     container.mainContext.insert(post)

@@ -113,6 +113,11 @@ extension AppSessionIngestTests {
         id: "session-create-backdated-root-guard", sender: creatorPubkey, time: 1600,
         sessionID: sessionID),
       name: "Backdated Root Guard", members: [creatorPubkey, myPubkey, peerPubkey])
+    // Older backup merges could leave two open intervals for the same member.
+    container.mainContext.insert(
+      try SessionMemberIntervalEntity(
+        ownerPubkey: myPubkey, sessionID: sessionID, memberPubkey: peerPubkey,
+        startAt: Date(timeIntervalSince1970: 1602)))
     ingestSessionMembers(
       session,
       IngestOp(
@@ -149,6 +154,20 @@ extension AppSessionIngestTests {
         id: "session-members-remove-historical-root-peer", sender: creatorPubkey, time: 1810,
         sessionID: sessionID),
       members: [creatorPubkey, myPubkey])
+    // A restore in older versions could leave a second interval open after removal.
+    container.mainContext.insert(
+      try SessionMemberIntervalEntity(
+        ownerPubkey: myPubkey, sessionID: sessionID, memberPubkey: removedPubkey,
+        startAt: Date(timeIntervalSince1970: 1802)))
+    try container.mainContext.save()
+    XCTAssertFalse(
+      try session.messageStore.isMemberActive(
+        sessionID: sessionID, ownerPubkey: myPubkey, memberPubkey: removedPubkey,
+        at: Date(timeIntervalSince1970: 1810)))
+    ingestRoot(
+      session,
+      IngestOp(id: "after-removal", sender: removedPubkey, time: 1811, sessionID: sessionID),
+      url: "https://example.com/after-removal", source: .historical)
     ingestRoot(
       session,
       IngestOp(
@@ -156,10 +175,17 @@ extension AppSessionIngestTests {
         sessionID: sessionID),
       url: "https://example.com/historical-root-removed-peer",
       source: .historical)
-
-    let messages = try fetchMessages(in: container.mainContext)
+    ingestSessionMembers(
+      session, IngestOp(id: "rejoin", sender: creatorPubkey, time: 1820, sessionID: sessionID),
+      members: [creatorPubkey, myPubkey, removedPubkey])
+    for time in [1815, 1820] {
+      ingestRoot(
+        session, IngestOp(id: "replay-\(time)", sender: removedPubkey, time: Double(time), sessionID: sessionID),
+        url: "https://example.com/replay", source: .historical)
+    }
     XCTAssertEqual(
-      messages.map(\.eventID), ["root-historical-from-removed-peer"])
+      Set(try fetchMessages(in: container.mainContext).map(\.eventID)),
+      ["root-historical-from-removed-peer", "replay-1820"])
   }
 
   func testIngestIgnoresNonCreatorMembershipMutations() throws {

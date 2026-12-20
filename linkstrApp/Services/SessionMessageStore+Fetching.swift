@@ -4,29 +4,19 @@ import SwiftData
 // MARK: - SessionMessageStore Deletions
 
 extension SessionMessageStore {
-  @discardableResult
   func applySessionDeletion(
     ownerPubkey: String,
     sessionID: String,
     deletedByPubkey: String,
     updatedAt: Date,
     eventID: String
-  ) throws -> Bool {
+  ) throws {
     guard let normalizedDeletedByPubkey = NostrValueNormalizer.normalizedPubkeyHex(deletedByPubkey)
     else {
       throw NostrServiceError.invalidPubkey
     }
     let normalizedEventID = NostrValueNormalizer.normalizedEventID(eventID) ?? ""
-    let storageID = SessionDeletionTombstoneEntity.storageID(
-      ownerPubkey: ownerPubkey,
-      sessionID: sessionID
-    )
-    let descriptor = FetchDescriptor<SessionDeletionTombstoneEntity>(
-      predicate: #Predicate { $0.storageID == storageID }
-    )
-
-    var didChange = false
-    if let existing = try modelContext.fetch(descriptor).first {
+    if let existing = try sessionDeletionTombstone(sessionID: sessionID, ownerPubkey: ownerPubkey) {
       guard
         NostrValueNormalizer.shouldApplyStateUpdate(
           currentUpdatedAt: existing.updatedAt,
@@ -35,11 +25,10 @@ extension SessionMessageStore {
           incomingEventID: normalizedEventID
         )
       else {
-        return false
+        return
       }
       existing.updatedAt = updatedAt
       existing.lastEventID = normalizedEventID
-      didChange = true
     } else {
       let tombstone = try SessionDeletionTombstoneEntity(
         ownerPubkey: ownerPubkey,
@@ -49,54 +38,40 @@ extension SessionMessageStore {
         eventID: normalizedEventID
       )
       modelContext.insert(tombstone)
-      didChange = true
     }
 
     let storedFileURLs = try purgeSessionDataRecords(
       ownerPubkey: ownerPubkey,
       sessionID: sessionID
     )
-    if didChange || !storedFileURLs.isEmpty {
-      try modelContext.save()
-    }
+    try modelContext.save()
     removeManagedFiles(at: storedFileURLs)
-    return didChange || !storedFileURLs.isEmpty
   }
 
-  @discardableResult
-  func applyRootDeletion(_ params: ApplyRootDeletionParams) throws -> Bool {
-    guard
-      let normalizedDeletedByPubkey = NostrValueNormalizer.normalizedPubkeyHex(
-        params.deletedByPubkey)
-    else {
+  func applyRootDeletion(_ params: ApplyRootDeletionParams) throws {
+    guard let author = NostrValueNormalizer.normalizedPubkeyHex(params.deletedByPubkey) else {
       throw NostrServiceError.invalidPubkey
     }
-    let normalizedEventID = NostrValueNormalizer.normalizedEventID(params.eventID) ?? ""
+    let owner = params.ownerPubkey
+    let sessionID = params.sessionID
+    let rootID = params.rootID
+    let post = try rootPost(ownerPubkey: owner, sessionID: sessionID, rootID: rootID)
+    if let post, !post.senderMatchesHash(LocalDataCrypto.shared.digestHex(author)) { return }
+    let reactions = try modelContext.fetch(
+      FetchDescriptor<SessionReactionEntity>(
+        predicate: #Predicate {
+          $0.ownerPubkey == owner && $0.sessionID == sessionID && $0.postID == rootID
+        }))
+    let updated = try upsertDeletionEntity(
+      params: params, normalizedDeletedByPubkey: author,
+      normalizedEventID: NostrValueNormalizer.normalizedEventID(params.eventID) ?? "")
+    guard updated || post != nil || !reactions.isEmpty else { return }
 
-    var didChange = try upsertDeletionEntity(
-      params: params,
-      normalizedDeletedByPubkey: normalizedDeletedByPubkey,
-      normalizedEventID: normalizedEventID
-    )
-    let storedFileURLs = try deleteMatchingRootMessages(
-      ownerPubkey: params.ownerPubkey,
-      sessionID: params.sessionID,
-      rootID: params.rootID,
-      deletedByPubkey: normalizedDeletedByPubkey,
-      didChange: &didChange
-    )
-    try deleteReactionsForRoot(
-      ownerPubkey: params.ownerPubkey,
-      sessionID: params.sessionID,
-      rootID: params.rootID,
-      didChange: &didChange
-    )
-
-    if didChange {
-      try modelContext.save()
-    }
-    removeManagedFiles(at: storedFileURLs)
-    return didChange
+    let files = post.map { managedStoredFileURLs(for: [$0]) } ?? []
+    if let post { modelContext.delete(post) }
+    reactions.forEach(modelContext.delete)
+    try modelContext.save()
+    removeManagedFiles(at: files)
   }
 
   private func upsertDeletionEntity(
@@ -104,16 +79,10 @@ extension SessionMessageStore {
     normalizedDeletedByPubkey: String,
     normalizedEventID: String
   ) throws -> Bool {
-    let deletionStorageID = SessionPostDeletionEntity.storageID(
-      ownerPubkey: params.ownerPubkey,
-      sessionID: params.sessionID,
-      rootID: params.rootID,
+    if let existingDeletion = try rootDeletion(
+      ownerPubkey: params.ownerPubkey, sessionID: params.sessionID, rootID: params.rootID,
       deletedByPubkey: normalizedDeletedByPubkey
-    )
-    let deletionDescriptor = FetchDescriptor<SessionPostDeletionEntity>(
-      predicate: #Predicate { $0.storageID == deletionStorageID }
-    )
-    if let existingDeletion = try modelContext.fetch(deletionDescriptor).first {
+    ) {
       if NostrValueNormalizer.shouldApplyStateUpdate(
         currentUpdatedAt: existingDeletion.updatedAt,
         currentEventID: existingDeletion.lastEventID,
@@ -137,45 +106,6 @@ extension SessionMessageStore {
       return true
     }
     return false
-  }
-
-  private func deleteMatchingRootMessages(
-    ownerPubkey: String,
-    sessionID: String,
-    rootID: String,
-    deletedByPubkey: String,
-    didChange: inout Bool
-  ) throws -> Set<URL> {
-    let storedRoot = try rootPost(ownerPubkey: ownerPubkey, sessionID: sessionID, rootID: rootID)
-    let deletedByHash = LocalDataCrypto.shared.digestHex(deletedByPubkey)
-    let matchingRootMessages =
-      storedRoot.map { $0.senderMatchesHash(deletedByHash) ? [$0] : [] } ?? []
-    let storedFileURLs = managedStoredFileURLs(for: matchingRootMessages)
-    if !matchingRootMessages.isEmpty {
-      matchingRootMessages.forEach(modelContext.delete)
-      didChange = true
-    }
-    return storedFileURLs
-  }
-
-  private func deleteReactionsForRoot(
-    ownerPubkey: String,
-    sessionID: String,
-    rootID: String,
-    didChange: inout Bool
-  ) throws {
-    let reactionDescriptor = FetchDescriptor<SessionReactionEntity>(
-      predicate: #Predicate {
-        $0.ownerPubkey == ownerPubkey
-          && $0.sessionID == sessionID
-          && $0.postID == rootID
-      }
-    )
-    let reactions = try modelContext.fetch(reactionDescriptor)
-    if !reactions.isEmpty {
-      reactions.forEach(modelContext.delete)
-      didChange = true
-    }
   }
 
   func purgeSessionDataRecords(
@@ -212,15 +142,6 @@ extension SessionMessageStore {
         predicate: #Predicate { $0.ownerPubkey == ownerPubkey && $0.sessionID == sessionID }
       )
     )
-
-    let didChange =
-      !messages.isEmpty
-      || !sessions.isEmpty
-      || !members.isEmpty
-      || !intervals.isEmpty
-      || !reactions.isEmpty
-      || !deletions.isEmpty
-    guard didChange else { return [] }
 
     let storedFileURLs = managedStoredFileURLs(for: messages)
     messages.forEach(modelContext.delete)

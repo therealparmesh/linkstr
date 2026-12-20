@@ -222,7 +222,7 @@ extension AppSession {
   func markRootPostRead(postID: String) {
     guard let myPubkey = identityService.pubkeyHex else { return }
     do {
-      try messageStore.markRootPostRead(postID: postID, ownerPubkey: myPubkey, myPubkey: myPubkey)
+      try messageStore.markRootPostRead(postID: postID, ownerPubkey: myPubkey)
     } catch {
       report(error: error)
     }
@@ -271,20 +271,14 @@ extension AppSession {
 
     let relayTags: [Tag]
     if normalizedRelayURLs.isEmpty {
-      relayTags = try [customTag(name: "relay", value: "ALL_RELAYS")]
+      relayTags = try [Tag.custom(name: "relay", value: "ALL_RELAYS")]
     } else {
-      relayTags = try normalizedRelayURLs.map { try customTag(name: "relay", value: $0) }
+      relayTags = try normalizedRelayURLs.map { try Tag.custom(name: "relay", value: $0) }
     }
 
     return try NostrEvent.Builder<NostrEvent>(kind: .unknown(62))
       .content("account deletion request")
       .appendTags(contentsOf: relayTags)
       .build(signedBy: keypair)
-  }
-
-  func customTag(name: String, value: String) throws -> Tag {
-    let rawTag = [name, value]
-    let data = try JSONEncoder().encode(rawTag)
-    return try JSONDecoder().decode(Tag.self, from: data)
   }
 }

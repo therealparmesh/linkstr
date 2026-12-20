@@ -34,8 +34,7 @@ final class PrivatePreferenceTests: AppSessionTestCase {
   }
 
   func testIndependentEditsMergeAndClearedValuesSurviveStaleEvents() throws {
-    let (session, container) = try makeSession()
-    defer { withExtendedLifetime(container) {} }
+    let (session, _) = try makeSession()
     let owner = try XCTUnwrap(Keypair())
     let contact = try XCTUnwrap(Keypair()).publicKey.hex
     let store = session.privatePreferenceStore
@@ -62,8 +61,7 @@ final class PrivatePreferenceTests: AppSessionTestCase {
   }
 
   func testAddressableTieBreakAndStaleUploadAcknowledgement() throws {
-    let (session, container) = try makeSession()
-    defer { withExtendedLifetime(container) {} }
+    let (session, _) = try makeSession()
     let owner = try XCTUnwrap(Keypair())
     let store = session.privatePreferenceStore
     let preference = PrivatePreference.archive(sessionID: "session", archived: true)
@@ -148,7 +146,7 @@ final class PrivatePreferenceTests: AppSessionTestCase {
     let started = expectation(description: "upload started")
     var finish: CheckedContinuation<String, Error>?
     var retrying = false
-    let (session, container) = try makeSession(
+    let (session, _) = try makeSession(
       disableNostrStartup: false, hasConnectedRelays: { true },
       publishRelayEvent: { event in
         if retrying { return event.id }
@@ -158,7 +156,6 @@ final class PrivatePreferenceTests: AppSessionTestCase {
         }
       }
     )
-    defer { withExtendedLifetime(container) {} }
     try session.identityService.createNewIdentity()
     session.refreshIdentityState()
     let owner = try XCTUnwrap(session.identityService.keypair)

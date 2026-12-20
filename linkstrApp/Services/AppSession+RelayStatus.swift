@@ -22,13 +22,16 @@ extension AppSession {
   func nextPublicationTimestamp(after updatedAt: Date?, subject: String, publicationOverridden: Bool)
     async throws -> Int64
   {
-    let next = Int64(updatedAt?.timeIntervalSince1970 ?? 0) + 1
     let now = Int64(Date.now.timeIntervalSince1970)
-    if isRelayPublicationEnabledForCurrentProcess(), !publicationOverridden, next > now {
-      guard next - now <= 5 else {
-        throw NostrServiceError.publishRejected(
-          "\(subject) timestamp is ahead of this device. check your clock and try again.")
-      }
+    let live = isRelayPublicationEnabledForCurrentProcess() && !publicationOverridden
+    guard let previous = NostrValueNormalizer.timestamp(updatedAt ?? .distantPast),
+      !live || previous < now + 5
+    else {
+      throw NostrServiceError.publishRejected(
+        "\(subject) timestamp is ahead of this device. check your clock and try again.")
+    }
+    let next = previous + 1
+    if live, next > now {
       try await Task.sleep(nanoseconds: UInt64(next - now) * 1_000_000_000)
     }
     try Task.checkCancellation()

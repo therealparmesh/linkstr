@@ -6,6 +6,40 @@ import XCTest
 // MARK: - Ordering, queuing, contacts, and dedup tests
 
 extension AppSessionIngestTests {
+  func testCreationConfirmationPreservesAnEarlierRenameOrDeletionFromAnotherDevice() async throws {
+    for update in ["rename", "delete", "delete before echo"] {
+      var beforeConfirmation: ((LinkstrPayload) -> Void)?
+      let (session, container) = try makeSession(
+        disableNostrStartup: false, hasConnectedRelays: { true },
+        sendPayload: { payload, _ in
+          beforeConfirmation?(payload)
+          return SentPayloadReceipt(rumorEventID: "create", publishedEventIDs: [])
+        })
+      try session.identityService.createNewIdentity()
+      let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+      beforeConfirmation = { [weak session] payload in
+        guard let session else { return }
+        let id = payload.conversationID
+        let time = TimeInterval(payload.timestamp)
+        if update != "delete before echo" {
+          self.ingestSessionCreate(
+            session, IngestOp(id: "create", sender: owner, time: time, sessionID: id),
+            name: "Local", members: [owner])
+        }
+        let event = IngestOp(id: "remote", sender: owner, time: time + 1, sessionID: id)
+        if update == "rename" {
+          self.ingestSessionMembers(session, event, members: [owner], name: "Remote")
+        } else {
+          self.ingestSessionDelete(session, event)
+        }
+      }
+      let saved = await session.createSessionAwaitingRelay(name: "Local", memberNPubs: [])
+      let sessions = try container.mainContext.fetch(FetchDescriptor<SessionEntity>())
+      XCTAssertEqual(sessions.map(\.name), update == "rename" ? ["Remote"] : [], update)
+      XCTAssertEqual(saved, update == "rename", update)
+      XCTAssertEqual(session.pendingSessionNavigationRequest?.sessionID, sessions.first?.sessionID, update)
+    }
+  }
 
   func testIngestQueuesRootUntilSessionCreateArrives() throws {
     let (session, container) = try makeSession()
@@ -105,6 +139,59 @@ extension AppSessionIngestTests {
     XCTAssertEqual(reaction.postID, rootEventID)
     XCTAssertEqual(reaction.senderPubkey, peerPubkey)
     XCTAssertTrue(reaction.isActive)
+  }
+
+  func testLocalSendConfirmationResolvesEarlierReactionsAndDeletionsWithoutAnEcho() async throws {
+    for deleted in [false, true] {
+      let (session, container) = try makeSession(
+        disableNostrStartup: false, hasConnectedRelays: { true },
+        sendPayload: { _, _ in SentPayloadReceipt(rumorEventID: "post", publishedEventIDs: []) })
+      try session.identityService.createNewIdentity()
+      let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+      let peer = try TestKeyMaterialFactory.makePubkeyHex()
+      let target = try insertSessionFixture(
+        in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner, peer])
+      let timestamp = Date.now.timeIntervalSince1970
+      ingestReaction(
+        session, IngestOp(id: "early", sender: peer, time: timestamp, sessionID: target.sessionID), rootID: "post")
+      if deleted {
+        ingestRootDelete(
+          session, IngestOp(id: "delete", sender: owner, time: timestamp, sessionID: target.sessionID), rootID: "post")
+      }
+      XCTAssertEqual(session.pendingIncomingMessages.count, deleted ? 2 : 1)
+      let sent = await session.createSessionPostAwaitingRelay(
+        url: "https://example.com", note: nil, session: target, reviewedPeerPubkeys: [peer])
+      XCTAssertEqual(sent, !deleted)
+      XCTAssertTrue(session.pendingIncomingMessages.isEmpty)
+      XCTAssertEqual(try fetchMessages(in: container.mainContext).count, deleted ? 0 : 1)
+      XCTAssertEqual(try fetchReactions(in: container.mainContext).map(\.lastEventID), deleted ? [] : ["early"])
+    }
+  }
+
+  func testSavingMembershipReplaysPostsWaitingForTheNewMember() async throws {
+    let peer = try TestKeyMaterialFactory.makePubkeyHex()
+    weak var sendingSession: AppSession?
+    let (session, container) = try makeSession(
+      disableNostrStartup: false, hasConnectedRelays: { true },
+      sendPayload: { payload, _ in
+        let current = try XCTUnwrap(sendingSession)
+        let post = IngestOp(id: "post", sender: peer, time: TimeInterval(payload.timestamp), sessionID: "session")
+        self.ingestRoot(current, post, url: "https://example.com")
+        XCTAssertEqual(current.pendingIncomingMessages.map(\.eventID), ["post"])
+        return SentPayloadReceipt(rumorEventID: "members", publishedEventIDs: [])
+      })
+    sendingSession = session
+    try session.identityService.createNewIdentity()
+    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    ingestSessionCreate(
+      session, IngestOp(id: "create", sender: owner, time: 100, sessionID: "session"),
+      name: "friends", members: [owner])
+    let target = try XCTUnwrap(session.messageStore.session(sessionID: "session", ownerPubkey: owner))
+    let saved = await session.updateSessionMembersAwaitingRelay(
+      session: target, basedOn: SessionEditSnapshot(target, members: [owner]), memberNPubs: [peer])
+    XCTAssertTrue(saved)
+    XCTAssertTrue(session.pendingIncomingMessages.isEmpty)
+    XCTAssertEqual(try fetchMessages(in: container.mainContext).map(\.eventID), ["post"])
   }
 
   func testIngestRootPostRejectsMismatchedPayloadRootID() throws {
@@ -244,8 +331,7 @@ extension AppSessionIngestTests {
 
     let rootPost = try makeMessage(
       eventID: "root-merge-wrapper", conversationID: sessionID,
-      rootID: "root-merge-wrapper", kind: .root,
-      senderPubkey: myPubkey, receiverPubkey: myPubkey,
+      senderPubkey: myPubkey,
       ownerPubkey: myPubkey,
       publishedTransportEventIDs: ["giftwrap-root-a"])
     container.mainContext.insert(rootPost)

@@ -130,6 +130,7 @@ enum BackupError: LocalizedError {
   case invalidFile
   case newerVersion
   case tooLarge
+  case invalidSavedRelay
   case signedIn
   case unavailable
   case conflict
@@ -138,7 +139,8 @@ enum BackupError: LocalizedError {
     switch self {
     case .invalidFile: return "this backup is damaged or contains invalid data."
     case .newerVersion: return "update linkstr to restore this backup."
-    case .tooLarge: return "this backup is too large to restore on this device."
+    case .tooLarge: return "this backup exceeds linkstr’s size limits."
+    case .invalidSavedRelay: return "in settings, remove relay addresses that are invalid or contain login details."
     case .signedIn: return "log out before restoring a backup."
     case .unavailable: return "backup is unavailable until local storage and account keys are ready."
     case .conflict: return "this backup conflicts with saved account data. nothing was restored."

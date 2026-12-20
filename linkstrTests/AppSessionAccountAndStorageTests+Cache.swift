@@ -14,8 +14,7 @@ extension AppSessionAccountAndStorageTests {
     defer { try? FileManager.default.removeItem(at: unmanaged) }
     for (index, thumbnail) in ["https://example.com/preview.jpg", unmanaged.path].enumerated() {
       let post = try makeMessage(
-        eventID: "thumbnail-only-\(index)", conversationID: "session", rootID: "thumbnail-only-\(index)",
-        kind: .root, senderPubkey: owner, receiverPubkey: owner, ownerPubkey: owner)
+        eventID: "thumbnail-only-\(index)", conversationID: "session", senderPubkey: owner, ownerPubkey: owner)
       try post.setMetadata(title: nil, thumbnailURL: thumbnail)
       container.mainContext.insert(post)
     }
@@ -58,8 +57,8 @@ extension AppSessionAccountAndStorageTests {
     defer { try? FileManager.default.removeItem(at: videoURL) }
     let posts = try ["first", "second"].map { id in
       let post = try makeMessage(
-        eventID: id, conversationID: "session-\(id)", rootID: id, kind: .root,
-        senderPubkey: owner, receiverPubkey: owner, ownerPubkey: owner
+        eventID: id, conversationID: "session-\(id)",
+        senderPubkey: owner, ownerPubkey: owner
       )
       post.cachedMediaPath = videoURL.path
       post.cachedMediaSourceURL = "https://example.com/shared.mp4"
@@ -85,13 +84,12 @@ extension AppSessionAccountAndStorageTests {
 
   func testBootStartsNostrWithoutWaitingForSecondForegroundEvent() async throws {
     var nostrStartCount = 0
-    let (session, container) = try makeSession(
+    let (session, _) = try makeSession(
       skipPersistedFollowListStateLoad: true,
       onNostrStart: {
         nostrStartCount += 1
       }
     )
-    _ = container
     try session.identityService.createNewIdentity()
 
     await session.boot()
@@ -104,13 +102,12 @@ extension AppSessionAccountAndStorageTests {
 
   func testCreateAccountAfterBootStartsNostr() async throws {
     var nostrStartCount = 0
-    let (session, container) = try makeSession(
+    let (session, _) = try makeSession(
       skipPersistedFollowListStateLoad: true,
       onNostrStart: {
         nostrStartCount += 1
       }
     )
-    _ = container
 
     await session.boot()
 
@@ -233,10 +230,7 @@ extension AppSessionAccountAndStorageTests {
     let message = try makeMessage(
       eventID: "message-refresh-metadata",
       conversationID: "conversation-refresh-metadata",
-      rootID: "message-refresh-metadata",
-      kind: .root,
       senderPubkey: "peer",
-      receiverPubkey: ownerPubkey,
       ownerPubkey: ownerPubkey
     )
     try message.setMetadata(title: "Old Title", thumbnailURL: nil)
@@ -267,10 +261,7 @@ extension AppSessionAccountAndStorageTests {
     let message = try makeMessage(
       eventID: "message-refresh-noop",
       conversationID: "conversation-refresh-noop",
-      rootID: "message-refresh-noop",
-      kind: .root,
       senderPubkey: "peer",
-      receiverPubkey: ownerPubkey,
       ownerPubkey: ownerPubkey
     )
     try message.setMetadata(title: "Same Title", thumbnailURL: thumbnailURL.path)
@@ -315,10 +306,7 @@ extension AppSessionAccountAndStorageTests {
     let firstMessage = try makeMessage(
       eventID: "shared-event-id",
       conversationID: "conversation-a",
-      rootID: "shared-event-id",
-      kind: .root,
       senderPubkey: "peer-a",
-      receiverPubkey: firstOwner,
       ownerPubkey: firstOwner
     )
     container.mainContext.insert(firstMessage)
@@ -333,10 +321,7 @@ extension AppSessionAccountAndStorageTests {
     let secondMessage = try makeMessage(
       eventID: "shared-event-id",
       conversationID: "conversation-b",
-      rootID: "shared-event-id",
-      kind: .root,
       senderPubkey: "peer-b",
-      receiverPubkey: secondOwner,
       ownerPubkey: secondOwner
     )
     container.mainContext.insert(secondMessage)
@@ -376,10 +361,7 @@ extension AppSessionAccountAndStorageTests {
     let message = try makeMessage(
       eventID: "message-\(label)",
       conversationID: "session-\(label)",
-      rootID: "message-\(label)",
-      kind: .root,
       senderPubkey: "peer-\(label)",
-      receiverPubkey: ownerPubkey,
       ownerPubkey: ownerPubkey
     )
     try message.setMetadata(title: "Title \(label)", thumbnailURL: thumbnailURL.path)

@@ -178,53 +178,10 @@ extension AppSession {
   }
 
   @discardableResult
-  func applySessionSnapshotLocally(_ params: SessionSnapshotParams) throws -> SessionEntity? {
-    let ownerPubkey = params.ownerPubkey
-    let sessionID = params.sessionID
-    let createdByPubkey = params.createdByPubkey
-    let memberPubkeys = params.memberPubkeys
-    let updatedAt = params.updatedAt
-    let eventID = params.eventID
-    let isArchived = params.isArchived
-    let normalizedName = normalizedSessionName(params.sessionName)
-    let sessionEntity: SessionEntity
-
-    if let existing = try messageStore.session(sessionID: sessionID, ownerPubkey: ownerPubkey) {
-      let renameUpdatedAt = max(existing.updatedAt, updatedAt)
-      sessionEntity = try messageStore.upsertSession(
-        ownerPubkey: ownerPubkey,
-        sessionID: sessionID,
-        name: existing.name,
-        createdByPubkey: existing.createdByPubkey,
-        updatedAt: updatedAt,
-        isArchived: isArchived ?? existing.isArchived
-      )
-
-      if let normalizedName, sessionEntity.name != normalizedName {
-        try sessionEntity.updateName(normalizedName, updatedAt: renameUpdatedAt)
-        try modelContext.save()
-      }
-    } else {
-      guard let normalizedName else { return nil }
-      sessionEntity = try messageStore.upsertSession(
-        ownerPubkey: ownerPubkey,
-        sessionID: sessionID,
-        name: normalizedName,
-        createdByPubkey: createdByPubkey,
-        updatedAt: updatedAt,
-        isArchived: isArchived
-      )
-    }
-
-    try messageStore.applyMemberSnapshot(
-      ownerPubkey: ownerPubkey,
-      sessionID: sessionID,
-      memberPubkeys: memberPubkeys,
-      updatedAt: updatedAt,
-      eventID: eventID
-    )
-    invalidateMemberIntervalCache(sessionID: sessionID)
-    try restorePrivateArchive(sessionID: sessionID)
-    return sessionEntity
+  func applySessionSnapshotLocally(_ params: SessionSnapshotParams) throws -> Bool {
+    guard try messageStore.applySessionSnapshot(params) else { return false }
+    membershipCache[params.sessionID] = nil
+    try restorePrivateArchive(sessionID: params.sessionID)
+    return true
   }
 }

@@ -221,38 +221,36 @@ extension AppSession {
   }
 
   private func persistSentRootPost(_ draft: RootPostDraft, receipt: SentPayloadReceipt) throws -> Bool {
+    let owner = draft.ownerPubkey
+    let postID = receipt.rumorEventID
     let sessionID = draft.payload.conversationID
-    guard try !hasDeletedSession(ownerPubkey: draft.ownerPubkey, sessionID: sessionID),
-      let session = try messageStore.session(sessionID: sessionID, ownerPubkey: draft.ownerPubkey)
+    guard try !hasDeletedSession(ownerPubkey: owner, sessionID: sessionID),
+      let session = try messageStore.session(sessionID: sessionID, ownerPubkey: owner)
     else {
       composeError = "this session is no longer available."
       return false
     }
     guard
       try !messageStore.hasRootDeletion(
-        ownerPubkey: draft.ownerPubkey, sessionID: sessionID,
-        rootID: receipt.rumorEventID, deletedByPubkey: draft.ownerPubkey
-      )
+        ownerPubkey: owner, sessionID: sessionID, rootID: postID, deletedByPubkey: owner)
     else {
       composeError = "this post is no longer available."
       return false
     }
     let timestamp = Date(timeIntervalSince1970: TimeInterval(draft.payload.timestamp))
     session.updatedAt = max(session.updatedAt, timestamp)
-    if let existing = try messageStore.rootPost(
-      ownerPubkey: draft.ownerPubkey, sessionID: sessionID, rootID: receipt.rumorEventID
-    ) {
+    if let existing = try messageStore.rootPost(ownerPubkey: owner, sessionID: sessionID, rootID: postID) {
       existing.appendPublishedTransportEventIDs(receipt.publishedEventIDs)
       try modelContext.save()
       return true
     }
     let message = try SessionMessageEntity(
-      eventID: receipt.rumorEventID,
-      ownerPubkey: draft.ownerPubkey,
+      eventID: postID,
+      ownerPubkey: owner,
       conversationID: sessionID,
-      rootID: receipt.rumorEventID,
+      rootID: postID,
       kind: .root,
-      senderPubkey: draft.ownerPubkey,
+      senderPubkey: owner,
       url: draft.normalizedURL,
       note: draft.payload.note,
       timestamp: timestamp,
@@ -262,6 +260,14 @@ extension AppSession {
       publishedTransportEventIDs: receipt.publishedEventIDs
     )
     try messageStore.insert(message)
+    if !pendingIncomingMessages.isEmpty {
+      drainPendingIncomingMessagesIfNeeded()
+      // Another device can delete the post before our relay confirms the send.
+      guard try messageStore.rootPost(ownerPubkey: owner, sessionID: sessionID, rootID: postID) != nil else {
+        composeError = "this post is no longer available."
+        return false
+      }
+    }
     return true
   }
 
@@ -292,12 +298,12 @@ extension AppSession {
       throw LinkstrPayloadError.invalidRootID
     }
 
-    let eventTags = try normalizedEventIDs.map { try customTag(name: "e", value: $0) }
+    let eventTags = try normalizedEventIDs.map { try Tag.custom(name: "e", value: $0) }
 
     return try NostrEvent.Builder<NostrEvent>(kind: .deletion)
       .content(reason)
       .appendTags(contentsOf: eventTags)
-      .appendTags(try customTag(name: "k", value: String(EventKind.giftWrap.rawValue)))
+      .appendTags(try Tag.custom(name: "k", value: String(EventKind.giftWrap.rawValue)))
       .build(signedBy: keypair)
   }
 }

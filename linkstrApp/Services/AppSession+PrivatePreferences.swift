@@ -97,10 +97,11 @@ extension AppSession {
     _ preference: PrivatePreference, keypair: Keypair, createdAt: Date
   ) async throws {
     guard try privatePreferenceStore.record(for: preference, keypair: keypair) == nil else { return }
+    guard let timestamp = NostrValueNormalizer.timestamp(createdAt) else { throw PrivatePreferenceError.invalidEvent }
     let sourceService = nostrService
     let generation = sourceService.receiveGeneration
     let event = try await sourceService.eventDecoder.preferenceEvent(
-      for: preference, keypair: keypair, createdAt: max(1, Int64(createdAt.timeIntervalSince1970)))
+      for: preference, keypair: keypair, createdAt: max(1, timestamp))
     try Task.checkCancellation()
     guard nostrService === sourceService, sourceService.receiveGeneration == generation,
       identityService.pubkeyHex == keypair.publicKey.hex

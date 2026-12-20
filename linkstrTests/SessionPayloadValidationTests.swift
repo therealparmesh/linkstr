@@ -1,152 +1,54 @@
-import NostrSDK
 import XCTest
 
 @testable import linkstr
 
 final class SessionPayloadValidationTests: XCTestCase {
   func testSessionCreateValidationRequiresNameAndMembers() throws {
-    let keypair = try XCTUnwrap(Keypair())
-    let valid = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "op-1",
-      kind: .sessionCreate,
-      url: nil,
-      note: nil,
-      timestamp: 123,
-      sessionName: "Friends",
-      memberPubkeys: [keypair.publicKey.hex]
-    )
-    XCTAssertNoThrow(try valid.validated())
-
-    let missingName = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "op-2",
-      kind: .sessionCreate,
-      url: nil,
-      note: nil,
-      timestamp: 123,
-      sessionName: "  ",
-      memberPubkeys: [keypair.publicKey.hex]
-    )
-    XCTAssertThrowsError(try missingName.validated())
-
-    let missingMembers = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "op-3",
-      kind: .sessionCreate,
-      url: nil,
-      note: nil,
-      timestamp: 123,
-      sessionName: "Friends",
-      memberPubkeys: []
-    )
-    XCTAssertThrowsError(try missingMembers.validated())
+    let member = try TestKeyMaterialFactory.makePubkeyHex()
+    func create(name: String, members: [String]) -> LinkstrPayload {
+      LinkstrPayload(
+        conversationID: "session", rootID: "op", kind: .sessionCreate, url: nil, note: nil,
+        timestamp: 123, sessionName: name, memberPubkeys: members)
+    }
+    XCTAssertNoThrow(try create(name: "Friends", members: [member]).validated())
+    XCTAssertThrowsError(try create(name: "  ", members: [member]).validated())
+    XCTAssertThrowsError(try create(name: "Friends", members: []).validated())
   }
 
-  func testReactionValidationRequiresEmojiAndState() {
-    let valid = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "root-1",
-      kind: .reaction,
-      url: nil,
-      note: nil,
-      timestamp: 123,
-      emoji: "👍",
-      reactionActive: true
-    )
-    XCTAssertNoThrow(try valid.validated())
-
-    let missingEmoji = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "root-1",
-      kind: .reaction,
-      url: nil,
-      note: nil,
-      timestamp: 123,
-      emoji: nil,
-      reactionActive: true
-    )
-    XCTAssertThrowsError(try missingEmoji.validated())
-
-    let missingState = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "root-1",
-      kind: .reaction,
-      url: nil,
-      note: nil,
-      timestamp: 123,
-      emoji: "👍",
-      reactionActive: nil
-    )
-    XCTAssertThrowsError(try missingState.validated())
+  func testReactionValidationRequiresPostEmojiAndState() {
+    func reaction(post: String = "root", emoji: String?, active: Bool?) -> LinkstrPayload {
+      LinkstrPayload(
+        conversationID: "session", rootID: post, kind: .reaction, url: nil, note: nil,
+        timestamp: 123, emoji: emoji, reactionActive: active)
+    }
+    XCTAssertNoThrow(try reaction(emoji: "👍", active: true).validated())
+    XCTAssertNoThrow(try reaction(emoji: "👍", active: false).validated())
+    XCTAssertThrowsError(try reaction(post: " ", emoji: "👍", active: true).validated())
+    XCTAssertThrowsError(try reaction(emoji: nil, active: true).validated())
+    XCTAssertThrowsError(try reaction(emoji: "👍", active: nil).validated())
   }
 
-  func testRootDeleteValidationRequiresRootID() {
-    let valid = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "root-1",
-      kind: .rootDelete,
-      url: nil,
-      note: nil,
-      timestamp: 123
-    )
-    XCTAssertNoThrow(try valid.validated())
-
-    let missingRootID = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "   ",
-      kind: .rootDelete,
-      url: nil,
-      note: nil,
-      timestamp: 123
-    )
-    XCTAssertThrowsError(try missingRootID.validated())
+  func testDeletionRequiresANonblankIdentifier() {
+    for kind in [LinkstrPayloadKind.rootDelete, .sessionDelete] {
+      func deletion(id: String) -> LinkstrPayload {
+        LinkstrPayload(conversationID: "session", rootID: id, kind: kind, url: nil, note: nil, timestamp: 123)
+      }
+      XCTAssertNoThrow(try deletion(id: "id").validated(), kind.rawValue)
+      XCTAssertThrowsError(try deletion(id: "   ").validated(), kind.rawValue)
+    }
   }
 
-  func testSessionDeleteValidationRequiresOperationID() {
-    let valid = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "delete-op-1",
-      kind: .sessionDelete,
-      url: nil,
-      note: nil,
-      timestamp: 123
-    )
-    XCTAssertNoThrow(try valid.validated())
-
-    let missingRootID = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "   ",
-      kind: .sessionDelete,
-      url: nil,
-      note: nil,
-      timestamp: 123
-    )
-    XCTAssertThrowsError(try missingRootID.validated())
-  }
-
-  func testNormalizedMemberPubkeysDedupesAndRejectsInvalid() throws {
-    let keypair = try XCTUnwrap(Keypair())
-    let duplicateMembers = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "op-1",
-      kind: .sessionMembers,
-      url: nil,
-      note: nil,
-      timestamp: 123,
-      memberPubkeys: [keypair.publicKey.hex, keypair.publicKey.hex]
-    )
-    XCTAssertEqual(duplicateMembers.normalizedMemberPubkeys(), [keypair.publicKey.hex])
-
-    let invalidMembers = LinkstrPayload(
-      conversationID: "session-1",
-      rootID: "op-2",
-      kind: .sessionMembers,
-      url: nil,
-      note: nil,
-      timestamp: 123,
-      memberPubkeys: ["not-a-pubkey"]
-    )
-    XCTAssertNil(invalidMembers.normalizedMemberPubkeys())
+  func testMemberUpdatesDeduplicateKeysAndRejectInvalidLists() throws {
+    let member = try TestKeyMaterialFactory.makePubkeyHex()
+    func update(_ keys: [String]) -> LinkstrPayload {
+      LinkstrPayload(
+        conversationID: "session", rootID: "op", kind: .sessionMembers, url: nil, note: nil,
+        timestamp: 123, memberPubkeys: keys)
+    }
+    let duplicate = update([member, member])
+    XCTAssertNoThrow(try duplicate.validated())
+    XCTAssertEqual(duplicate.normalizedMemberPubkeys(), [member])
+    XCTAssertThrowsError(try update([]).validated())
+    XCTAssertThrowsError(try update([member, "not-a-pubkey"]).validated())
   }
 }

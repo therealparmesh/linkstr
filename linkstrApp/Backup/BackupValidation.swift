@@ -2,16 +2,22 @@ import Foundation
 import NostrSDK
 
 extension LinkstrBackup {
+  static let maximumRecords = 250_000
   static let maximumFileBytes = 128 * 1_024 * 1_024
+
+  func validateRecordCount() throws {
+    let count =
+      sessions.count + posts.count + members.count + intervals.count + reactions.count
+      + deletions.count + contacts.count + follows.count + preferences.count
+    guard count <= Self.maximumRecords else { throw BackupError.tooLarge }
+  }
 
   func validate() throws {
     guard let keypair = Keypair(nsec: nsec) else { throw IdentityError.invalidNsec }
     guard version <= 1 else { throw BackupError.newerVersion }
     guard version == 1, owner == keypair.publicKey.hex else { throw BackupError.invalidFile }
-    let count =
-      sessions.count + posts.count + members.count + intervals.count + reactions.count
-      + deletions.count + contacts.count + follows.count + preferences.count
-    guard count <= 250_000, settings.relays.count <= 100 else { throw BackupError.tooLarge }
+    try validateRecordCount()
+    guard settings.relays.count <= 100 else { throw BackupError.tooLarge }
     try unique(sessions.map(\.id))
     try unique(posts.map(\.id))
     try unique(members.map(\.id))
@@ -77,10 +83,8 @@ extension LinkstrBackup {
     for contact in contacts { try publicKey(contact.pubkey) }
     for follow in follows { try publicKey(follow.pubkey) }
     guard settings.customRelays || settings.relays.isEmpty else { throw BackupError.invalidFile }
-    for relay in settings.relays {
-      guard let url = URL(string: relay.url), ["ws", "wss"].contains(url.scheme?.lowercased()),
-        url.host?.isEmpty == false, url.user == nil, url.password == nil
-      else { throw BackupError.invalidFile }
+    guard settings.relays.allSatisfy({ RelayStore.savedURL(from: $0.url) != nil }) else {
+      throw BackupError.invalidFile
     }
     if let tags = account?.followTags { _ = try JSONDecoder().decode([Tag].self, from: tags) }
     let identifiers = try preferences.map { record -> String in

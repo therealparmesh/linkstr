@@ -146,8 +146,6 @@ extension AppSessionMutationTests {
     let rootPost = try makeMessage(
       eventID: "root-session-delete-no-kind5",
       conversationID: sessionID,
-      rootID: "root-session-delete-no-kind5",
-      kind: .root,
       senderPubkey: myPubkey,
       receiverPubkey: peerPubkey,
       ownerPubkey: myPubkey
@@ -225,8 +223,6 @@ extension AppSessionMutationTests {
     let rootPost = try makeMessage(
       eventID: eventID,
       conversationID: sessionID,
-      rootID: eventID,
-      kind: .root,
       senderPubkey: myPubkey,
       receiverPubkey: peerPubkey,
       ownerPubkey: myPubkey
@@ -289,8 +285,6 @@ extension AppSessionMutationTests {
     let rootPost = try makeMessage(
       eventID: rootEventID,
       conversationID: sessionID,
-      rootID: rootEventID,
-      kind: .root,
       senderPubkey: fixture.myPubkey,
       receiverPubkey: fixture.activePeerPubkey,
       ownerPubkey: fixture.myPubkey,

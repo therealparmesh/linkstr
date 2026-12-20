@@ -20,8 +20,7 @@ extension AppSessionIngestTests {
 
     let rootPost = try makeMessage(
       eventID: "root-delete-target", conversationID: sessionID,
-      rootID: "root-delete-target", kind: .root,
-      senderPubkey: senderPubkey, receiverPubkey: myPubkey,
+      senderPubkey: senderPubkey,
       ownerPubkey: myPubkey)
     container.mainContext.insert(rootPost)
     container.mainContext.insert(
@@ -59,8 +58,7 @@ extension AppSessionIngestTests {
     let rootPost = try makeMessage(
       eventID: "root-delete-tiebreak-target",
       conversationID: sessionID,
-      rootID: "root-delete-tiebreak-target", kind: .root,
-      senderPubkey: senderPubkey, receiverPubkey: myPubkey,
+      senderPubkey: senderPubkey,
       ownerPubkey: myPubkey)
     container.mainContext.insert(rootPost)
     try container.mainContext.save()
@@ -79,35 +77,6 @@ extension AppSessionIngestTests {
     XCTAssertEqual(deletion.deletedByPubkeyHash, LocalDataCrypto.shared.digestHex(senderPubkey))
     XCTAssertEqual(deletion.updatedAt, Date(timeIntervalSince1970: 825))
     XCTAssertEqual(deletion.lastEventID, "root-delete-z")
-  }
-
-  func testIngestRootDeleteBeforeRootPostPreventsLaterInsert() throws {
-    let (session, container) = try makeSession()
-    try session.identityService.createNewIdentity()
-    let myPubkey = try XCTUnwrap(session.identityService.pubkeyHex)
-    let senderPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let sessionID = "session-root-delete-precedes-post"
-
-    ingestSessionCreate(
-      session,
-      IngestOp(
-        id: "session-create-root-delete-precedes-post", sender: senderPubkey, time: 1_400,
-        sessionID: sessionID),
-      name: "Delete Precedes Post",
-      members: [senderPubkey, myPubkey], source: .historical)
-    ingestRootDelete(
-      session,
-      IngestOp(id: "root-delete-preseed", sender: senderPubkey, time: 1_500, sessionID: sessionID),
-      rootID: "root-preseed",
-      source: .historical)
-    ingestRoot(
-      session, IngestOp(id: "root-preseed", sender: senderPubkey, time: 1_450, sessionID: sessionID),
-      url: "https://example.com/preseed", source: .historical)
-
-    XCTAssertTrue(try fetchMessages(in: container.mainContext).isEmpty)
-    let deletions = try fetchPostDeletions(in: container.mainContext)
-    XCTAssertEqual(deletions.count, 1)
-    XCTAssertEqual(deletions.first?.rootID, "root-preseed")
   }
 
   func testIngestRootDeleteBeforeSessionSnapshotSuppressesRootAfterDependenciesArrive() throws {
@@ -163,12 +132,13 @@ extension AppSessionIngestTests {
         id: "session-create-root-delete-discards-pending-reaction", sender: creatorPubkey,
         time: 1_520, sessionID: sessionID),
       name: "Delete Discards Pending Reaction",
-      members: [creatorPubkey, myPubkey, peerPubkey])
+      members: [creatorPubkey, myPubkey, peerPubkey], source: .historical)
     ingestReaction(
       session,
       IngestOp(
         id: "reaction-pending-before-delete", sender: peerPubkey, time: 1_530, sessionID: sessionID),
       rootID: rootEventID, emoji: "🔥", source: .historical)
+    XCTAssertEqual(session.pendingIncomingMessages.map(\.eventID), ["reaction-pending-before-delete"])
     ingestRootDelete(
       session,
       IngestOp(
@@ -180,6 +150,11 @@ extension AppSessionIngestTests {
       url: "https://example.com/root-deleted-before-arrival",
       source: .historical)
 
+    XCTAssertTrue(session.pendingIncomingMessages.isEmpty)
+    ingestReaction(
+      session, IngestOp(id: "late-reaction", sender: peerPubkey, time: 1_531, sessionID: sessionID),
+      rootID: rootEventID, source: .historical)
+    XCTAssertTrue(session.pendingIncomingMessages.isEmpty)
     XCTAssertTrue(try fetchMessages(in: container.mainContext).isEmpty)
     XCTAssertTrue(try fetchReactions(in: container.mainContext).isEmpty)
     let deletions = try fetchPostDeletions(in: container.mainContext)
@@ -203,8 +178,7 @@ extension AppSessionIngestTests {
 
     let rootPost = try makeMessage(
       eventID: "root-mismatch-target", conversationID: sessionID,
-      rootID: "root-mismatch-target", kind: .root,
-      senderPubkey: rootSenderPubkey, receiverPubkey: myPubkey,
+      senderPubkey: rootSenderPubkey,
       ownerPubkey: myPubkey)
     container.mainContext.insert(rootPost)
     try container.mainContext.save()
@@ -222,7 +196,7 @@ extension AppSessionIngestTests {
       try fetchPostDeletions(in: container.mainContext).isEmpty)
   }
 
-  func testIngestReactionSurvivesMismatchedDeleteWatermarkBeforeRootArrives() throws {
+  func testMismatchedDeletionDoesNotSuppressPendingOrLaterReactions() throws {
     let (session, container) = try makeSession()
     try session.identityService.createNewIdentity()
     let myPubkey = try XCTUnwrap(session.identityService.pubkeyHex)
@@ -239,6 +213,9 @@ extension AppSessionIngestTests {
         sessionID: sessionID),
       name: "Reaction Mismatched Delete",
       members: [creatorPubkey, myPubkey, rootSenderPubkey, mismatchedDeleterPubkey])
+    ingestReaction(
+      session, IngestOp(id: "early", sender: creatorPubkey, time: 1_708, sessionID: sessionID),
+      rootID: rootEventID, emoji: "🔥", source: .historical)
     ingestRootDelete(
       session,
       IngestOp(
@@ -260,51 +237,9 @@ extension AppSessionIngestTests {
     XCTAssertEqual(messages.count, 1)
     XCTAssertEqual(messages.first?.rootID, rootEventID)
     let reactions = try fetchReactions(in: container.mainContext)
-    XCTAssertEqual(reactions.count, 1)
-    XCTAssertEqual(reactions.first?.postID, rootEventID)
-    XCTAssertEqual(reactions.first?.senderPubkey, myPubkey)
-  }
-
-  func testIngestPendingReactionSurvivesMismatchedDeleteBeforeRootArrives() throws {
-    let (session, container) = try makeSession()
-    try session.identityService.createNewIdentity()
-    let myPubkey = try XCTUnwrap(session.identityService.pubkeyHex)
-    let creatorPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let rootSenderPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let mismatchedDeleterPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let sessionID = "session-pending-reaction-mismatched-delete"
-    let rootEventID = "root-survives-pending-reaction-mismatched-delete"
-
-    ingestSessionCreate(
-      session,
-      IngestOp(
-        id: "session-create-pending-reaction-mismatched-delete", sender: creatorPubkey, time: 1_800,
-        sessionID: sessionID),
-      name: "Pending Reaction Mismatched Delete",
-      members: [creatorPubkey, myPubkey, rootSenderPubkey, mismatchedDeleterPubkey])
-    ingestReaction(
-      session,
-      IngestOp(
-        id: "reaction-before-root-mismatched-delete", sender: myPubkey, time: 1_815,
-        sessionID: sessionID),
-      rootID: rootEventID, emoji: "🔥", source: .historical)
-    ingestRootDelete(
-      session,
-      IngestOp(
-        id: "root-delete-mismatched-before-root-pending-reaction", sender: mismatchedDeleterPubkey,
-        time: 1_810, sessionID: sessionID),
-      rootID: rootEventID, source: .historical)
-    ingestRoot(
-      session, IngestOp(id: rootEventID, sender: rootSenderPubkey, time: 1_805, sessionID: sessionID),
-      url: "https://example.com/root-survives-pending-reaction-mismatched-delete",
-      source: .historical)
-
-    let messages = try fetchMessages(in: container.mainContext)
-    XCTAssertEqual(messages.count, 1)
-    XCTAssertEqual(messages.first?.rootID, rootEventID)
-    let reactions = try fetchReactions(in: container.mainContext)
-    XCTAssertEqual(reactions.count, 1)
-    XCTAssertEqual(reactions.first?.postID, rootEventID)
-    XCTAssertEqual(reactions.first?.senderPubkey, myPubkey)
+    XCTAssertEqual(reactions.map(\.postID), [rootEventID, rootEventID])
+    XCTAssertEqual(Set(reactions.map(\.senderPubkey)), [myPubkey, creatorPubkey])
+    XCTAssertTrue(try fetchPostDeletions(in: container.mainContext).isEmpty)
+    XCTAssertTrue(session.pendingIncomingMessages.isEmpty)
   }
 }

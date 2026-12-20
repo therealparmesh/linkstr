@@ -22,8 +22,6 @@ final class AppSessionAccountAndStorageTests: AppSessionTestCase {
     let message = try makeMessage(
       eventID: "message-1",
       conversationID: "conversation-1",
-      rootID: "message-1",
-      kind: .root,
       senderPubkey: "peer",
       receiverPubkey: "me",
       ownerPubkey: try XCTUnwrap(session.identityService.pubkeyHex)
@@ -50,8 +48,6 @@ final class AppSessionAccountAndStorageTests: AppSessionTestCase {
     let message = try makeMessage(
       eventID: "message-2",
       conversationID: "conversation-2",
-      rootID: "message-2",
-      kind: .root,
       senderPubkey: "peer",
       receiverPubkey: "me",
       ownerPubkey: try XCTUnwrap(session.identityService.pubkeyHex)
@@ -67,8 +63,7 @@ final class AppSessionAccountAndStorageTests: AppSessionTestCase {
   }
 
   func testCreateAccountRequiresBackupAcknowledgementBeforeLeavingOnboarding() throws {
-    let (session, container) = try makeSession()
-    _ = container
+    let (session, _) = try makeSession()
 
     session.createAccount()
 
@@ -97,10 +92,7 @@ final class AppSessionAccountAndStorageTests: AppSessionTestCase {
     let message = try makeMessage(
       eventID: "message-delete-account",
       conversationID: "conversation-delete-account",
-      rootID: "message-delete-account",
-      kind: .root,
       senderPubkey: "peer",
-      receiverPubkey: ownerPubkey,
       ownerPubkey: ownerPubkey
     )
     container.mainContext.insert(message)
@@ -158,10 +150,7 @@ final class AppSessionAccountAndStorageTests: AppSessionTestCase {
     let message = try makeMessage(
       eventID: "message-delete-account-online",
       conversationID: "conversation-delete-account-online",
-      rootID: "message-delete-account-online",
-      kind: .root,
       senderPubkey: "peer",
-      receiverPubkey: ownerPubkey,
       ownerPubkey: ownerPubkey
     )
     container.mainContext.insert(message)
@@ -198,10 +187,7 @@ final class AppSessionAccountAndStorageTests: AppSessionTestCase {
     let message = try makeMessage(
       eventID: "message-delete-account-failure",
       conversationID: "conversation-delete-account-failure",
-      rootID: "message-delete-account-failure",
-      kind: .root,
       senderPubkey: "peer",
-      receiverPubkey: ownerPubkey,
       ownerPubkey: ownerPubkey
     )
     container.mainContext.insert(message)
@@ -224,7 +210,7 @@ final class AppSessionAccountAndStorageTests: AppSessionTestCase {
   func testBootRetriesIdentityLoadBeforeShowingOnboarding() async throws {
     let keypair = try TestKeyMaterialFactory.makeKeypair()
     var loadAttempts = 0
-    let (session, container) = try makeSession(
+    let (session, _) = try makeSession(
       loadIdentity: { identityService in
         loadAttempts += 1
         if loadAttempts == 1 {
@@ -236,7 +222,6 @@ final class AppSessionAccountAndStorageTests: AppSessionTestCase {
       identityRetryDelayNanoseconds: 0,
       skipPersistedFollowListStateLoad: true
     )
-    _ = container
 
     await session.boot()
 
@@ -246,12 +231,11 @@ final class AppSessionAccountAndStorageTests: AppSessionTestCase {
   }
 
   func testLogOutClearLocalDataSurfacesCleanupFailure() throws {
-    let (session, container) = try makeSession(
+    let (session, _) = try makeSession(
       clearLocalAccountData: { _ in
         throw CleanupFailure()
       }
     )
-    _ = container
     try session.identityService.createNewIdentity()
 
     session.logOut(clearLocalData: true)
@@ -264,12 +248,11 @@ final class AppSessionAccountAndStorageTests: AppSessionTestCase {
   }
 
   func testDeleteAccountAwaitingRelaySurfacesCleanupFailureAfterIdentityClears() async throws {
-    let (session, container) = try makeSession(
+    let (session, _) = try makeSession(
       clearLocalAccountData: { _ in
         throw CleanupFailure()
       }
     )
-    _ = container
     try session.identityService.createNewIdentity()
 
     let didDelete = await session.deleteAccountAwaitingRelay()

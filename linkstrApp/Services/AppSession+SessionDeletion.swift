@@ -95,7 +95,8 @@ extension AppSession {
   }
 
   private func makeSessionDeletionDraft(sessionID: String, owner: String) throws -> SessionDeletionDraft {
-    SessionDeletionDraft(
+    let history = try messageStore.sessionPostHistory(ownerPubkey: owner, sessionID: sessionID)
+    return SessionDeletionDraft(
       payload: LinkstrPayload(
         conversationID: sessionID,
         rootID: makeLocalEventID(),
@@ -106,27 +107,21 @@ extension AppSession {
       ),
       ownerPubkey: owner,
       recipientPubkeys: try resolveDeletionRecipients(sessionID: sessionID, ownerPubkey: owner),
-      hadStoredRootPosts: try messageStore.hasRootPosts(ownerPubkey: owner, sessionID: sessionID),
-      publishedTransportEventIDs: try messageStore.knownSessionTransportEventIDs(
-        ownerPubkey: owner, sessionID: sessionID)
+      hadStoredRootPosts: history.hasPosts,
+      publishedTransportEventIDs: history.transportIDs
     )
   }
 
   private func persistSessionDeletion(_ draft: SessionDeletionDraft, eventID: String) throws {
     let sessionID = draft.payload.conversationID
-    _ = try messageStore.applySessionDeletion(
+    try messageStore.applySessionDeletion(
       ownerPubkey: draft.ownerPubkey,
       sessionID: sessionID,
       deletedByPubkey: draft.ownerPubkey,
       updatedAt: Date(timeIntervalSince1970: TimeInterval(draft.payload.timestamp)),
       eventID: eventID
     )
-    discardPendingIncomingSessionData(sessionID: sessionID)
-    invalidateMemberIntervalCache(sessionID: sessionID)
-    if pendingSessionNavigationRequest?.sessionID == sessionID {
-      pendingSessionNavigationRequest = nil
-    }
-    schedulePushStateSync()
+    applySessionDeletionSideEffects(sessionID: sessionID, keepPendingDeletions: false)
   }
 
 }

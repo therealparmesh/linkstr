@@ -23,8 +23,7 @@ extension AppSessionIngestTests {
     let rootPost = try makeMessage(
       eventID: "root-session-delete-ingest",
       conversationID: sessionID,
-      rootID: "root-session-delete-ingest", kind: .root,
-      senderPubkey: creatorPubkey, receiverPubkey: myPubkey,
+      senderPubkey: creatorPubkey,
       ownerPubkey: myPubkey)
     container.mainContext.insert(rootPost)
     container.mainContext.insert(
@@ -171,39 +170,26 @@ extension AppSessionIngestTests {
 
   // MARK: - Session rename ingest
 
-  func testIngestSessionMembersRenameAppliesNewName() throws {
+  func testOlderPostCannotUndoARenameOrMoveTheSessionBackInTime() throws {
     let (session, container) = try makeSession()
     try session.identityService.createNewIdentity()
-    let myPubkey = try XCTUnwrap(session.identityService.pubkeyHex)
-    let creatorPubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    let sessionID = "session-rename-ingest"
-
+    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    let creator = try TestKeyMaterialFactory.makePubkeyHex()
+    let id = "rename"
     ingestSessionCreate(
-      session,
-      IngestOp(
-        id: "session-create-for-rename", sender: creatorPubkey, time: 1000, sessionID: sessionID),
-      name: "Original Name", members: [creatorPubkey, myPubkey])
-
-    let before = try XCTUnwrap(
-      container.mainContext.fetch(
-        FetchDescriptor<SessionEntity>(
-          predicate: #Predicate { $0.sessionID == sessionID }
-        )
-      ).first)
-    XCTAssertEqual(before.name, "Original Name")
-
+      session, IngestOp(id: "create", sender: creator, time: 1000, sessionID: id),
+      name: "Original Name", members: [creator, owner])
     ingestSessionMembers(
-      session,
-      IngestOp(id: "session-members-rename", sender: creatorPubkey, time: 2000, sessionID: sessionID),
-      members: [creatorPubkey, myPubkey], name: "Renamed Session")
+      session, IngestOp(id: "rename", sender: creator, time: 2000, sessionID: id),
+      members: [creator, owner], name: "Renamed Session")
+    ingestRoot(
+      session, IngestOp(id: "older", sender: creator, time: 1500, sessionID: id),
+      url: "https://example.org", source: .historical)
 
-    let after = try XCTUnwrap(
-      container.mainContext.fetch(
-        FetchDescriptor<SessionEntity>(
-          predicate: #Predicate { $0.sessionID == sessionID }
-        )
-      ).first)
-    XCTAssertEqual(after.name, "Renamed Session")
+    let current = try XCTUnwrap(session.messageStore.session(sessionID: id, ownerPubkey: owner))
+    XCTAssertEqual(try fetchMessages(in: container.mainContext).map(\.eventID), ["older"])
+    XCTAssertEqual(current.name, "Renamed Session")
+    XCTAssertEqual(current.updatedAt, Date(timeIntervalSince1970: 2000))
   }
 
   func testIngestSessionMembersRenameRespectsEventIDTiebreak() throws {

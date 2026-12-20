@@ -12,15 +12,6 @@ extension AppSession {
       return .ignored
     }
 
-    do {
-      guard try !hasDeletedSession(ownerPubkey: ownerPubkey, sessionID: validated.sessionID) else {
-        return .ignored
-      }
-    } catch {
-      reportIncomingPersistenceError(error)
-      return .ignored
-    }
-
     switch resolveInboundSession(
       ownerPubkey: ownerPubkey,
       sessionID: validated.sessionID,
@@ -56,7 +47,9 @@ extension AppSession {
           rootID: validated.postID
         )
       else {
-        return .pending
+        return try messageStore.hasDeletedPost(
+          ownerPubkey: ownerPubkey, sessionID: validated.sessionID, rootID: validated.postID
+        ) ? .ignored : .pending
       }
       if try messageStore.hasRootDeletion(
         ownerPubkey: ownerPubkey,
@@ -133,7 +126,7 @@ extension AppSession {
       guard root.senderMatchesHash(senderHash) else { return .ignored }
     }
 
-    _ = try messageStore.applyRootDeletion(
+    try messageStore.applyRootDeletion(
       ApplyRootDeletionParams(
         ownerPubkey: ownerPubkey,
         sessionID: sessionID,
@@ -158,14 +151,6 @@ extension AppSession {
 
     let sessionID = incoming.payload.conversationID.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !sessionID.isEmpty else { return .ignored }
-    do {
-      guard try !hasDeletedSession(ownerPubkey: ownerPubkey, sessionID: sessionID) else {
-        return .ignored
-      }
-    } catch {
-      reportIncomingPersistenceError(error)
-      return .ignored
-    }
     let payloadRootID = incoming.payload.rootID.trimmingCharacters(in: .whitespacesAndNewlines)
     if !payloadRootID.isEmpty, payloadRootID != incoming.eventID {
       return .ignored
@@ -253,15 +238,6 @@ extension AppSession {
     let sessionID = params.sessionID
     let existingSession = params.existingSession
 
-    _ = try messageStore.upsertSession(
-      ownerPubkey: ownerPubkey,
-      sessionID: sessionID,
-      name: existingSession.name,
-      createdByPubkey: existingSession.createdByPubkey,
-      updatedAt: incoming.createdAt,
-      isArchived: existingSession.isArchived
-    )
-
     let isEchoedOutgoing = ownerPubkey == incoming.senderPubkey
     let shouldMarkReadOnInsert =
       isEchoedOutgoing
@@ -282,6 +258,7 @@ extension AppSession {
       linkType: URLClassifier.classify(params.normalizedURL),
       publishedTransportEventIDs: params.transportEventIDs
     )
+    existingSession.updatedAt = max(existingSession.updatedAt, incoming.createdAt)
     try messageStore.insert(message)
     return .applied
   }

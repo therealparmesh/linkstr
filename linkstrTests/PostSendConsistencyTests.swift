@@ -9,7 +9,8 @@ final class PostSendConsistencyTests: AppSessionTestCase {
     for deletePost in [false, true] {
       var release: CheckedContinuation<Void, Never>?
       var sent: LinkstrPayload?
-      var pushCount = 0
+      let push = expectation(description: "notify only for an available post")
+      push.isInverted = deletePost
       let started = expectation(description: "post awaiting acceptance")
       let acceptedTransportID = String(repeating: "b", count: 64)
       let (session, container) = try makeSession(
@@ -20,29 +21,28 @@ final class PostSendConsistencyTests: AppSessionTestCase {
             release = $0; started.fulfill()
           }
           return SentPayloadReceipt(rumorEventID: "sent-post", publishedEventIDs: [acceptedTransportID])
-        }, enqueuePushNotification: { _ in pushCount += 1 }
+        }, enqueuePushNotification: { _ in push.fulfill() }
       )
       try session.identityService.createNewIdentity()
       let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+      let peer = try TestKeyMaterialFactory.makePubkeyHex()
       let target = try insertSessionFixture(
-        in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner]
+        in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner, peer]
       )
       let publication = Task {
         await session.createSessionPostAwaitingRelay(
-          url: "https://example.com", note: "original", session: target, reviewedPeerPubkeys: [])
+          url: "https://example.com", note: "original", session: target, reviewedPeerPubkeys: [peer])
       }
       await fulfillment(of: [started], timeout: asyncExpectationTimeoutSeconds)
       try persistEcho(session, owner: owner, payload: XCTUnwrap(sent), deletePost: deletePost)
       release?.resume()
       let didSend = await publication.value
-      await Task.yield()
+      await fulfillment(of: [push], timeout: deletePost ? 0.1 : asyncExpectationTimeoutSeconds)
 
       XCTAssertEqual(didSend, !deletePost)
       let posts = try fetchMessages(in: container.mainContext)
       XCTAssertEqual(posts.count, deletePost ? 0 : 1)
-      if deletePost {
-        XCTAssertEqual(pushCount, 0)
-      } else {
+      if !deletePost {
         let post = try XCTUnwrap(posts.first)
         XCTAssertEqual(post.note, "edited on another device")
         XCTAssertEqual(post.noteEditEventID, "note-edit")
@@ -92,9 +92,11 @@ final class PostSendConsistencyTests: AppSessionTestCase {
       await session.createSessionPostAwaitingRelay(
         url: "https://example.com", note: nil, session: target, reviewedPeerPubkeys: [])
     }
-    try session.messageStore.applyMemberSnapshot(
-      ownerPubkey: owner, sessionID: target.sessionID, memberPubkeys: [owner, TestKeyMaterialFactory.makePubkeyHex()],
-      updatedAt: .now, eventID: "new-member")
+    XCTAssertTrue(
+      try session.applySessionSnapshotLocally(
+        .init(
+          ownerPubkey: owner, sessionID: target.sessionID, createdByPubkey: target.createdByPubkey, sessionName: nil,
+          memberPubkeys: [owner, TestKeyMaterialFactory.makePubkeyHex()], updatedAt: .now, eventID: "new-member")))
     let sent = await send.value
 
     XCTAssertFalse(sent)
@@ -127,7 +129,8 @@ final class PostSendConsistencyTests: AppSessionTestCase {
     try session.identityService.createNewIdentity()
     let owner = try XCTUnwrap(session.identityService.pubkeyHex)
     let target = try insertSessionFixture(
-      in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner, formerMember]
+      in: container.mainContext, ownerPubkey: owner, createdByPubkey: senderRemoved ? formerMember : owner,
+      memberPubkeys: [owner, formerMember]
     )
     container.mainContext.insert(RelayEntity(url: "wss://relay.example.com"))
     try container.mainContext.save()
@@ -141,8 +144,11 @@ final class PostSendConsistencyTests: AppSessionTestCase {
       memberPubkeys: [owner], sessionID: "newer-destination"
     )
     let members = senderRemoved ? peers : [owner] + peers
-    try session.messageStore.applyMemberSnapshot(
-      ownerPubkey: owner, sessionID: target.sessionID, memberPubkeys: members, updatedAt: .now, eventID: "change")
+    XCTAssertTrue(
+      try session.applySessionSnapshotLocally(
+        .init(
+          ownerPubkey: owner, sessionID: target.sessionID, createdByPubkey: target.createdByPubkey, sessionName: nil,
+          memberPubkeys: members, updatedAt: .now, eventID: "change")))
     relay.connected = true
     let didSend = await publication.value
 
@@ -163,7 +169,8 @@ final class PostSendConsistencyTests: AppSessionTestCase {
     for deleteSession in [false, true] {
       var release: CheckedContinuation<Void, Never>?
       var sent: LinkstrPayload?
-      var pushCount = 0
+      let push = expectation(description: "notify only for an available post")
+      push.isInverted = deleteSession
       let started = expectation(description: "post publication started")
       let (session, container) = try makeSession(
         disableNostrStartup: false, hasConnectedRelays: { true },
@@ -174,16 +181,17 @@ final class PostSendConsistencyTests: AppSessionTestCase {
             started.fulfill()
           }
           return SentPayloadReceipt(rumorEventID: "sent-post", publishedEventIDs: [])
-        }, enqueuePushNotification: { _ in pushCount += 1 }
+        }, enqueuePushNotification: { _ in push.fulfill() }
       )
       try session.identityService.createNewIdentity()
       let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+      let peer = try TestKeyMaterialFactory.makePubkeyHex()
       let target = try insertSessionFixture(
-        in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner]
+        in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner, peer]
       )
       let publication = Task {
         await session.createSessionPostAwaitingRelay(
-          url: "https://example.com", note: nil, session: target, reviewedPeerPubkeys: [])
+          url: "https://example.com", note: nil, session: target, reviewedPeerPubkeys: [peer])
       }
       await fulfillment(of: [started], timeout: asyncExpectationTimeoutSeconds)
       if deleteSession {
@@ -194,15 +202,13 @@ final class PostSendConsistencyTests: AppSessionTestCase {
       }
       release?.resume()
       let didSend = await publication.value
-      await Task.yield()
+      await fulfillment(of: [push], timeout: deleteSession ? 0.1 : asyncExpectationTimeoutSeconds)
 
       XCTAssertEqual(didSend, !deleteSession)
       let posts = try fetchMessages(in: container.mainContext)
       XCTAssertEqual(posts.count, deleteSession ? 0 : 1)
       XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<SessionEntity>()), deleteSession ? 0 : 1)
-      if deleteSession {
-        XCTAssertEqual(pushCount, 0)
-      } else {
+      if !deleteSession {
         XCTAssertEqual(posts.first?.timestamp, Date(timeIntervalSince1970: TimeInterval(try XCTUnwrap(sent).timestamp)))
       }
     }

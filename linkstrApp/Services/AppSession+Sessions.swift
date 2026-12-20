@@ -1,5 +1,4 @@
 import Foundation
-import NostrSDK
 
 struct SessionEditSnapshot: Equatable {
   let name: String
@@ -15,7 +14,7 @@ struct SessionEditSnapshot: Equatable {
   }
 }
 
-// MARK: - Session Create / Update / Delete
+// MARK: - Session Creation and Membership
 
 extension AppSession {
   @discardableResult
@@ -32,7 +31,7 @@ extension AppSession {
       return false
     }
 
-    guard let keypair = identityService.keypair, let ownerPubkey = identityService.pubkeyHex else {
+    guard let ownerPubkey = identityService.pubkeyHex else {
       composeError = "you're signed out. sign in to create sessions."
       return false
     }
@@ -51,21 +50,13 @@ extension AppSession {
       return false
     }
 
-    let members = normalizedMemberPubkeys(
-      fromNPubs: memberNPubs,
-      myPubkey: keypair.publicKey.hex
-    )
+    let members = normalizedMemberPubkeys(fromNPubs: memberNPubs, myPubkey: ownerPubkey)
     return await publishAndPersistNewSession(
-      ownerPubkey: ownerPubkey,
-      keypair: keypair,
-      name: normalizedName,
-      members: members, onCreated: onCreated
-    )
+      ownerPubkey: ownerPubkey, name: normalizedName, members: members, onCreated: onCreated)
   }
 
   private func publishAndPersistNewSession(
     ownerPubkey: String,
-    keypair: Keypair,
     name: String,
     members: [String], onCreated: ((String) -> Void)?
   ) async -> Bool {
@@ -85,16 +76,17 @@ extension AppSession {
         recipientPubkeyHexes: members
       )
       try checkMutationContext(ownerPubkey: ownerPubkey, sourceService: sourceService)
-      _ = try applySessionSnapshotLocally(
+      try applySessionSnapshotLocally(
         SessionSnapshotParams(
-          ownerPubkey: ownerPubkey,
-          sessionID: sessionID,
-          createdByPubkey: keypair.publicKey.hex,
-          sessionName: name,
-          memberPubkeys: members,
-          updatedAt: now,
-          eventID: membershipEventID
-        ))
+          ownerPubkey: ownerPubkey, sessionID: sessionID, createdByPubkey: ownerPubkey,
+          sessionName: name, memberPubkeys: members, updatedAt: now, eventID: membershipEventID))
+      drainPendingIncomingMessagesIfNeeded()
+      // A newer snapshot or deletion can arrive before the relay acknowledges creation.
+      guard try messageStore.session(sessionID: sessionID, ownerPubkey: ownerPubkey)?.createdByPubkey == ownerPubkey
+      else {
+        composeError = "this session is no longer available."
+        return false
+      }
       if let onCreated { onCreated(sessionID) } else { requestSessionNavigation(to: sessionID) }
       composeError = nil
       return true
@@ -145,7 +137,7 @@ extension AppSession {
     timeoutSeconds: TimeInterval = RelayMutationDefaults.timeoutSeconds,
     pollIntervalSeconds: TimeInterval = RelayMutationDefaults.pollIntervalSeconds
   ) async -> Bool {
-    guard let keypair = identityService.keypair, let ownerPubkey = identityService.pubkeyHex else {
+    guard let ownerPubkey = identityService.pubkeyHex else {
       composeError = "you're signed out. sign in to manage this session."
       return false
     }
@@ -169,7 +161,7 @@ extension AppSession {
       }
       return await publishAndPersistMemberUpdate(
         session: current, ownerPubkey: ownerPubkey, original: original,
-        members: normalizedMemberPubkeys(fromNPubs: memberNPubs, myPubkey: keypair.publicKey.hex),
+        members: normalizedMemberPubkeys(fromNPubs: memberNPubs, myPubkey: ownerPubkey),
         sessionName: sessionName
       )
     } catch MutationPreparationError.relayBlocked {
@@ -232,19 +224,15 @@ extension AppSession {
     }
     let updatedAt = Date(timeIntervalSince1970: TimeInterval(payload.timestamp))
     guard
-      try messageStore.shouldApplyMemberSnapshot(
-        ownerPubkey: ownerPubkey, sessionID: payload.conversationID, updatedAt: updatedAt, eventID: eventID
-      )
+      try applySessionSnapshotLocally(
+        SessionSnapshotParams(
+          ownerPubkey: ownerPubkey, sessionID: payload.conversationID, createdByPubkey: ownerPubkey,
+          sessionName: payload.sessionName, memberPubkeys: members, updatedAt: updatedAt, eventID: eventID))
     else {
       composeError = "this session changed on another device. review it and try again."
       return false
     }
-    _ = try applySessionSnapshotLocally(
-      SessionSnapshotParams(
-        ownerPubkey: ownerPubkey, sessionID: payload.conversationID, createdByPubkey: current.createdByPubkey,
-        sessionName: payload.sessionName, memberPubkeys: members, updatedAt: updatedAt,
-        eventID: eventID, isArchived: current.isArchived
-      ))
+    drainPendingIncomingMessagesIfNeeded()
     composeError = nil
     return true
   }

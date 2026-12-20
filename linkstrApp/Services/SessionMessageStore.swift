@@ -21,6 +21,29 @@ struct UpsertReactionParams {
   let eventID: String
 }
 
+struct SessionMembership {
+  let members: [String: SessionMemberEntity]
+  let intervals: [String: [SessionMemberIntervalEntity]]
+  let snapshotDate: Date
+
+  func isActive(_ pubkey: String, at timestamp: Date) throws -> Bool {
+    guard let key = NostrValueNormalizer.normalizedPubkeyHex(pubkey) else { throw NostrServiceError.invalidPubkey }
+    let hash = LocalDataCrypto.shared.digestHex(key)
+    // The latest snapshot takes precedence over stale open intervals left by older restores.
+    if let member = members[hash], timestamp >= snapshotDate || intervals[hash] == nil {
+      return member.updatedAt <= timestamp && member.isActive && member.memberPubkey == key
+    }
+    guard let history = intervals[hash],
+      let match = history.last(where: { $0.contains(timestamp) }), match.memberPubkey == key
+    else { return false }
+    // A stale open interval cannot override a recorded departure.
+    return !history.contains { interval in
+      guard let end = interval.endAt else { return false }
+      return match.startAt < end && end <= timestamp
+    }
+  }
+}
+
 @MainActor
 final class SessionMessageStore {
   let modelContext: ModelContext
@@ -90,180 +113,88 @@ final class SessionMessageStore {
     return !(try modelContext.fetch(tombstoneDescriptor)).isEmpty
   }
 
-  @discardableResult
-  func upsertSession(
-    ownerPubkey: String,
-    sessionID: String,
-    name: String,
-    createdByPubkey: String,
-    updatedAt: Date,
-    isArchived: Bool? = nil
-  ) throws -> SessionEntity {
-    let normalizedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    let effectiveName = normalizedName.isEmpty ? "untitled session" : normalizedName
+  // A confirmation and an incoming snapshot must agree about which name and members won.
+  func applySessionSnapshot(_ params: SessionSnapshotParams) throws -> Bool {
+    let owner = params.ownerPubkey
+    let id = params.sessionID
+    let date = params.updatedAt
+    let members = params.memberPubkeys
+    guard members.contains(params.createdByPubkey),
+      try sessionDeletionTombstone(sessionID: id, ownerPubkey: owner) == nil
+    else { return false }
 
-    if let existing = try session(sessionID: sessionID, ownerPubkey: ownerPubkey) {
-      var didChange = false
-      if existing.updatedAt < updatedAt {
-        existing.updatedAt = updatedAt
-        didChange = true
-      }
-      if let isArchived, existing.isArchived != isArchived {
-        existing.isArchived = isArchived
-        didChange = true
-      }
-      if didChange {
-        try modelContext.save()
-      }
-      return existing
-    }
-
-    let entity = try SessionEntity(
-      ownerPubkey: ownerPubkey,
-      sessionID: sessionID,
-      name: effectiveName,
-      createdByPubkey: createdByPubkey,
-      createdAt: updatedAt,
-      updatedAt: updatedAt,
-      isArchived: isArchived ?? false
-    )
-    modelContext.insert(entity)
-    try modelContext.save()
-    return entity
-  }
-
-  func applyMemberSnapshot(
-    ownerPubkey: String,
-    sessionID: String,
-    memberPubkeys: [String],
-    updatedAt: Date,
-    eventID: String? = nil
-  ) throws {
-    let normalizedMembers = NostrValueNormalizer.dedupedNormalizedPubkeyHexes(memberPubkeys)
-    guard !normalizedMembers.isEmpty else { return }
-    guard let sessionEntity = try session(sessionID: sessionID, ownerPubkey: ownerPubkey) else {
-      return
-    }
-    guard
-      try shouldApplyMemberSnapshot(
-        ownerPubkey: ownerPubkey,
-        sessionID: sessionID,
-        updatedAt: updatedAt,
-        eventID: eventID
-      )
-    else {
-      return
-    }
-    let existingMembers = try members(
-      sessionID: sessionID, ownerPubkey: ownerPubkey, activeOnly: false)
-    let existingByHash = Dictionary(
-      existingMembers.map { ($0.memberPubkeyHash, $0) },
-      uniquingKeysWith: { first, _ in first }
-    )
-    let desiredHashes = Set(normalizedMembers.map { LocalDataCrypto.shared.digestHex($0) })
-
-    var didChange = try activateOrCreateMembers(
-      normalizedMembers: normalizedMembers,
-      existingByHash: existingByHash,
-      ownerPubkey: ownerPubkey,
-      sessionID: sessionID,
-      updatedAt: updatedAt
-    )
-    if try deactivateRemovedMembers(
-      existingMembers: existingMembers,
-      desiredHashes: desiredHashes,
-      sessionID: sessionID,
-      ownerPubkey: ownerPubkey,
-      updatedAt: updatedAt
-    ) {
-      didChange = true
-    }
-    if updateMembershipState(sessionEntity, updatedAt: updatedAt, eventID: eventID) {
-      didChange = true
-    }
-    if didChange {
-      try modelContext.save()
-    }
-  }
-
-  private func activateOrCreateMembers(
-    normalizedMembers: [String],
-    existingByHash: [String: SessionMemberEntity],
-    ownerPubkey: String,
-    sessionID: String,
-    updatedAt: Date
-  ) throws -> Bool {
-    var didChange = false
-    for memberPubkey in normalizedMembers {
-      let hash = LocalDataCrypto.shared.digestHex(memberPubkey)
-      if let existing = existingByHash[hash] {
-        guard existing.updatedAt <= updatedAt else { continue }
-        if existing.isActive == false || existing.updatedAt != updatedAt {
-          existing.apply(isActive: true, updatedAt: updatedAt)
-          didChange = true
-        }
+    let name = params.sessionName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let entity: SessionEntity
+    if let existing = try session(sessionID: id, ownerPubkey: owner) {
+      guard existing.createdByPubkey == params.createdByPubkey,
+        try shouldApplyMemberSnapshot(to: existing, updatedAt: date, eventID: params.eventID)
+      else { return false }
+      let latest = max(existing.updatedAt, date)
+      if !name.isEmpty, name != existing.name {
+        try existing.updateName(name, updatedAt: latest)
       } else {
-        let created = try SessionMemberEntity(
-          ownerPubkey: ownerPubkey,
-          sessionID: sessionID,
-          memberPubkey: memberPubkey,
-          isActive: true,
-          createdAt: updatedAt,
-          updatedAt: updatedAt
-        )
-        modelContext.insert(created)
-        didChange = true
+        existing.updatedAt = latest
       }
-      if try ensureOpenMemberInterval(
-        ownerPubkey: ownerPubkey,
-        sessionID: sessionID,
-        memberPubkey: memberPubkey,
-        startedAt: updatedAt
-      ) {
-        didChange = true
-      }
+      entity = existing
+    } else {
+      guard !name.isEmpty, members.contains(owner) else { return false }
+      entity = try SessionEntity(
+        ownerPubkey: owner, sessionID: id, name: name, createdByPubkey: params.createdByPubkey,
+        createdAt: date, updatedAt: date)
+      modelContext.insert(entity)
     }
-    return didChange
+    try updateMembers(members, of: entity, at: date)
+    entity.membershipStateUpdatedAt = date
+    entity.membershipStateEventID = NostrValueNormalizer.normalizedEventID(params.eventID)
+    try modelContext.save()
+    return true
   }
 
-  private func deactivateRemovedMembers(
-    existingMembers: [SessionMemberEntity],
-    desiredHashes: Set<String>,
-    sessionID: String,
-    ownerPubkey: String,
-    updatedAt: Date
-  ) throws -> Bool {
-    var didChange = false
-    for existing in existingMembers {
-      guard existing.updatedAt <= updatedAt else { continue }
-      if !desiredHashes.contains(existing.memberPubkeyHash), existing.isActive {
-        existing.apply(isActive: false, updatedAt: updatedAt)
-        _ = try closeOpenMemberInterval(
-          sessionID: sessionID,
-          ownerPubkey: ownerPubkey,
-          memberPubkeyHash: existing.memberPubkeyHash,
-          endedAt: updatedAt
-        )
-        didChange = true
+  private func updateMembers(_ normalizedMembers: [String], of session: SessionEntity, at updatedAt: Date) throws {
+    let ownerPubkey = session.ownerPubkey
+    let sessionID = session.sessionID
+    let current = try membership(sessionID: sessionID, ownerPubkey: ownerPubkey)
+    var remaining = current.members
+    // Older restores could disagree with the last snapshot in either direction.
+    // Preserve that snapshot before the new one replaces it.
+    for (hash, member) in current.members {
+      let intervals = current.intervals[hash, default: []]
+      if !member.isActive {
+        close(intervals, at: current.snapshotDate)
+      } else if member.updatedAt < updatedAt && !intervals.contains(where: { $0.endAt == nil }) {
+        modelContext.insert(
+          try SessionMemberIntervalEntity(
+            ownerPubkey: ownerPubkey, sessionID: sessionID, memberPubkey: member.memberPubkey,
+            startAt: member.updatedAt, endAt: updatedAt))
       }
     }
-    return didChange
-  }
-
-  private func updateMembershipState(
-    _ sessionEntity: SessionEntity,
-    updatedAt: Date,
-    eventID: String?
-  ) -> Bool {
-    let membershipEventID = NostrValueNormalizer.normalizedEventID(eventID)
-    if sessionEntity.membershipStateUpdatedAt != updatedAt
-      || sessionEntity.membershipStateEventID != membershipEventID
-    {
-      sessionEntity.membershipStateUpdatedAt = updatedAt
-      sessionEntity.membershipStateEventID = membershipEventID
-      return true
+    for key in normalizedMembers {
+      let hash = LocalDataCrypto.shared.digestHex(key)
+      let intervals = current.intervals[hash, default: []]
+      if let member = remaining.removeValue(forKey: hash) {
+        guard member.updatedAt <= updatedAt else { continue }
+        member.apply(isActive: true, updatedAt: updatedAt)
+      } else {
+        modelContext.insert(
+          try SessionMemberEntity(
+            ownerPubkey: ownerPubkey, sessionID: sessionID, memberPubkey: key,
+            createdAt: updatedAt, updatedAt: updatedAt))
+      }
+      if !intervals.contains(where: { $0.endAt == nil }) {
+        modelContext.insert(
+          try SessionMemberIntervalEntity(
+            ownerPubkey: ownerPubkey, sessionID: sessionID, memberPubkey: key, startAt: updatedAt))
+      }
     }
-    return false
+    for member in remaining.values where member.isActive && member.updatedAt <= updatedAt {
+      member.apply(isActive: false, updatedAt: updatedAt)
+      close(current.intervals[member.memberPubkeyHash, default: []], at: updatedAt)
+    }
   }
 
+  private func close(_ intervals: [SessionMemberIntervalEntity], at date: Date) {
+    for interval in intervals where interval.endAt == nil {
+      interval.endAt = max(interval.startAt, date)
+    }
+  }
 }

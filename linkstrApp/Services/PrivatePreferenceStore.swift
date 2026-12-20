@@ -38,9 +38,9 @@ final class PrivatePreferenceStore {
     let existing = try record(for: preference, keypair: keypair)
     let previous = try existing?.event()
     if let previous, try codec.preference(from: previous, keypair: keypair) == preference { return }
-    let timestamp = max(
-      Int64(Date.now.timeIntervalSince1970), (previous?.createdAt ?? 0) + 1
-    )
+    let lastTimestamp = previous?.createdAt ?? 0
+    guard lastTimestamp < Int64.max else { throw PrivatePreferenceError.invalidEvent }
+    let timestamp = max(Int64(Date.now.timeIntervalSince1970), lastTimestamp + 1)
     let event = try codec.event(for: preference, keypair: keypair, createdAt: timestamp)
     try persist(event, existing: existing, needsPublish: true, saveImmediately: saveImmediately)
   }

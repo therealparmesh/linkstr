@@ -56,14 +56,16 @@ extension AppSessionContactAndRelayTests {
       try fetchPersistedRelays(in: container.mainContext).map(\.url), unmarkedPersistedRelayURLs)
   }
 
-  func testAddingCustomRelayMaterializesDefaultsAndRejectsDuplicates() throws {
+  func testAddingCustomRelayRejectsInvalidAddressesAndBacksUpValidSettings() async throws {
     let (session, container) = try makeSession()
+    try session.identityService.createNewIdentity()
 
-    session.addRelay(url: "https://invalid-relay.example.com")
-    XCTAssertEqual(session.composeError, "enter a valid relay url (ws:// or wss://).")
-
-    session.addRelay(url: "wss://")
-    XCTAssertEqual(session.composeError, "enter a valid relay url (ws:// or wss://).")
+    for invalid in [
+      "https://invalid-relay.example.com", "wss://", "wss://user:pass@relay.example.com",
+      "wss://relay.example.com:0", "wss://relay.example.com:65536", "wss://[::1]:18446744073709551616"
+    ] {
+      XCTAssertFalse(session.addRelay(url: invalid), invalid)
+    }
     XCTAssertTrue(try fetchPersistedRelays(in: container.mainContext).isEmpty)
 
     session.addRelay(url: "wss://relay.example.com")
@@ -83,6 +85,28 @@ extension AppSessionContactAndRelayTests {
     XCTAssertEqual(session.composeError, "that relay is already in your list.")
     relays = try fetchPersistedRelays(in: container.mainContext)
     XCTAssertEqual(relays.count, RelayDefaults.urls.count + 1)
+    let data = try await session.prepareBackup()
+    let backup = try await session.backupWorker.decode(data)
+    XCTAssertEqual(Set(backup.settings.relays.map(\.url)), Set(RelayDefaults.urls + ["wss://relay.example.com"]))
+  }
+
+  func testBackupRejectsStoredRelayCredentialsAndKeepsLegacyPorts() async throws {
+    let (session, container) = try makeSession()
+    try session.identityService.createNewIdentity()
+    let privateRelay = "wss://user:pass@relay.example.com"
+    let legacyRelay = "wss://other.example.com:65536"
+    for url in [privateRelay, legacyRelay] {
+      container.mainContext.insert(RelayEntity(url: url))
+    }
+    do {
+      _ = try await session.prepareBackup()
+      XCTFail("backup included a relay with login details")
+    } catch { XCTAssertEqual(error as? BackupError, .invalidSavedRelay) }
+
+    try session.relayStore.removeRelay(url: privateRelay)
+    let data = try await session.prepareBackup()
+    let backup = try await session.backupWorker.decode(data)
+    XCTAssertEqual(backup.settings.relays.map(\.url), [legacyRelay])
   }
 
   func testRelayMutationsMaterializeDefaultsAndPreserveCustomEmptyState() async throws {
@@ -290,8 +314,7 @@ extension AppSessionContactAndRelayTests {
   }
 
   func testForegroundCycleClearsStaleOfflineToast() throws {
-    let (session, container) = try makeSession(passiveOfflineToastGraceInterval: 0.01)
-    _ = container
+    let (session, _) = try makeSession(passiveOfflineToastGraceInterval: 0.01)
 
     session.composeError = "you’re offline. waiting for a relay connection."
 

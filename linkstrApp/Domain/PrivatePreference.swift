@@ -42,9 +42,7 @@ struct PrivatePreferenceCodec: EventCreating, SignatureVerifying {
     guard let content = String(data: try JSONEncoder().encode(preference), encoding: .utf8) else {
       throw PrivatePreferenceError.invalidEvent
     }
-    let identifierTag = try JSONDecoder().decode(
-      Tag.self, from: JSONEncoder().encode(["d", identifier(for: preference, keypair: keypair)])
-    )
+    let identifierTag = try Tag.custom(name: "d", value: identifier(for: preference, keypair: keypair))
     return try NostrEvent.Builder<NostrEvent>(kind: Self.kind)
       .createdAt(createdAt)
       .appendTags(identifierTag)

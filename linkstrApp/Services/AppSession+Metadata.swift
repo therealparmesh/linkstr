@@ -62,10 +62,8 @@ extension AppSession {
 
   // MARK: - Link Metadata Queue
 
-  func enqueueMetadataRefresh(for message: SessionMessageEntity) {
+  func refreshMetadataForVisiblePostIfNeeded(_ message: SessionMessageEntity) {
     guard shouldFetchLinkMetadataForCurrentProcess() else { return }
-    guard message.kind == .root else { return }
-    guard message.url != nil else { return }
 
     let storageID = message.storageID
     guard needsMetadataRefresh(message) else {
@@ -73,14 +71,9 @@ extension AppSession {
       return
     }
     guard !isMetadataRefreshCoolingDown(storageID: storageID) else { return }
-    guard !enqueuedMetadataStorageIDs.contains(storageID) else { return }
-    enqueuedMetadataStorageIDs.insert(storageID)
-    pendingMetadataRefreshes.append(PendingMetadataRefresh(storageID: storageID))
+    guard enqueuedMetadataStorageIDs.insert(storageID).inserted else { return }
+    pendingMetadataRefreshes.append(storageID)
     processMetadataQueueIfNeeded()
-  }
-
-  func refreshMetadataForVisiblePostIfNeeded(_ message: SessionMessageEntity) {
-    enqueueMetadataRefresh(for: message)
   }
 
   func cancelPendingMetadataRefreshesForHiddenSession() {
@@ -105,14 +98,14 @@ extension AppSession {
       while generation == metadataRefreshQueueGeneration,
         pendingMetadataRefreshHead < pendingMetadataRefreshes.count
       {
-        let request = pendingMetadataRefreshes[pendingMetadataRefreshHead]
+        let storageID = pendingMetadataRefreshes[pendingMetadataRefreshHead]
         pendingMetadataRefreshHead += 1
-        activeMetadataRefreshStorageID = request.storageID
+        activeMetadataRefreshStorageID = storageID
 
-        let didUpdate = await refreshQueuedMetadata(storageID: request.storageID)
+        let didUpdate = await refreshQueuedMetadata(storageID: storageID)
         guard !Task.isCancelled else { return }
         hasPendingSave = hasPendingSave || didUpdate
-        enqueuedMetadataStorageIDs.remove(request.storageID)
+        enqueuedMetadataStorageIDs.remove(storageID)
         activeMetadataRefreshStorageID = nil
       }
 

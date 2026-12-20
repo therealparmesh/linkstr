@@ -47,6 +47,11 @@ extension BackupWorker {
       let decoder = JSONDecoder()
       let header = try decoder.decode(Header.self, from: data)
       guard header.version <= 1 else { throw BackupError.newerVersion }
+      decoder.dateDecodingStrategy = .custom { decoder in
+        let date = try Date(from: decoder)
+        guard NostrValueNormalizer.timestamp(date) != nil else { throw BackupError.invalidFile }
+        return date
+      }
       let backup = try decoder.decode(LinkstrBackup.self, from: data)
       try backup.validate()
       return backup

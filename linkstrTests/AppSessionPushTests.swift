@@ -118,10 +118,7 @@ final class AppSessionPushTests: AppSessionTestCase {
     let post = try makeMessage(
       eventID: "root-reaction-target",
       conversationID: sessionID,
-      rootID: "root-reaction-target",
-      kind: .root,
       senderPubkey: peerPubkey,
-      receiverPubkey: myPubkey,
       ownerPubkey: myPubkey
     )
     container.mainContext.insert(post)

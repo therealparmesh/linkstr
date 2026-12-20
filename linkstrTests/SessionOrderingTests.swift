@@ -157,8 +157,11 @@ final class SessionOrderingTests: AppSessionTestCase {
         timeoutSeconds: 1, pollIntervalSeconds: 0.05)
     }
     await fulfillment(of: [relay.waiting], timeout: asyncExpectationTimeoutSeconds)
-    try session.messageStore.applyMemberSnapshot(
-      ownerPubkey: owner, sessionID: target.sessionID, memberPubkeys: [owner], updatedAt: .now, eventID: "remote")
+    XCTAssertTrue(
+      try session.applySessionSnapshotLocally(
+        .init(
+          ownerPubkey: owner, sessionID: target.sessionID, createdByPubkey: target.createdByPubkey, sessionName: nil,
+          memberPubkeys: [owner], updatedAt: .now, eventID: "remote")))
     relay.connected = true
     let saved = await task.value
     XCTAssertFalse(saved)

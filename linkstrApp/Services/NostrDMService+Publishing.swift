@@ -103,11 +103,9 @@ extension NostrDMService {
     }
 
     let builder = NostrEvent.Builder<NostrEvent>(kind: linkstrRumorKind)
+      .createdAt(payload.timestamp)
       .content(content)
 
-    if payload.kind == .noteEdit {
-      builder.createdAt(payload.timestamp)
-    }
     if payload.kind == .reaction || payload.kind == .rootDelete || payload.kind == .noteEdit {
       let rootTag = try EventTag(eventId: payload.rootID, marker: .root)
       builder.appendTags(rootTag.tag)

@@ -49,11 +49,9 @@ extension AppSession {
         composeError = "a newer edit is already saved. review the note and try again."
         return false
       }
+      let membership = try messageStore.membership(sessionID: current.conversationID, ownerPubkey: owner)
       let recipients = try activeRecipients.filter { member in
-        if member == owner { return true }
-        return try messageStore.isMemberActive(
-          sessionID: current.conversationID, ownerPubkey: owner, memberPubkey: member, at: current.timestamp
-        )
+        try member == owner || membership.isActive(member, at: current.timestamp)
       }
       return try await sendNoteEdit(normalized, on: current, timestamp: timestamp, recipients: recipients)
     } catch MutationPreparationError.relayBlocked {

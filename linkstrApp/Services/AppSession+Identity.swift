@@ -1,10 +1,7 @@
 import Foundation
 import NostrSDK
 import SwiftData
-
-#if canImport(UIKit)
-  import UIKit
-#endif
+import UIKit
 
 // MARK: - Identity & Configuration Utilities
 
@@ -30,11 +27,7 @@ extension AppSession {
   }
 
   var isProtectedDataCurrentlyAvailable: Bool {
-    #if canImport(UIKit)
-      UIApplication.shared.isProtectedDataAvailable
-    #else
-      true
-    #endif
+    UIApplication.shared.isProtectedDataAvailable
   }
 
   func loadIdentityForCurrentProcess() -> IdentityService.LoadResult {
@@ -196,7 +189,7 @@ extension AppSession {
     cancelPendingNostrStartupIfNeeded()
     pendingIncomingMessages.removeAll()
     isDrainingPendingIncomingMessages = false
-    invalidateMemberIntervalCache()
+    membershipCache.removeAll()
     resetInitialHistoricalUnreadPolicy()
     pendingMetadataRefreshes.removeAll()
     pendingMetadataRefreshHead = 0
@@ -284,21 +277,14 @@ extension AppSession {
 
       let peerPubkey = secondaryContact.targetPubkey
       let sessionID = "sim-\(ownerPubkey.prefix(12))"
-      let sessionName = "simulator session"
       let seededAt = Date.now
-      _ = try? messageStore.upsertSession(
-        ownerPubkey: ownerPubkey,
-        sessionID: sessionID,
-        name: sessionName,
-        createdByPubkey: myPubkey,
-        updatedAt: seededAt
-      )
-      try? messageStore.applyMemberSnapshot(
-        ownerPubkey: ownerPubkey,
-        sessionID: sessionID,
-        memberPubkeys: [myPubkey, peerPubkey],
-        updatedAt: seededAt
-      )
+      guard
+        (try? messageStore.applySessionSnapshot(
+          .init(
+            ownerPubkey: ownerPubkey, sessionID: sessionID, createdByPubkey: myPubkey,
+            sessionName: "simulator session", memberPubkeys: [myPubkey, peerPubkey],
+            updatedAt: seededAt, eventID: makeLocalEventID()))) == true
+      else { return }
       let sampleURL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
       let sampleEventID = UUID().uuidString.replacingOccurrences(of: "-", with: "")
 

@@ -212,7 +212,8 @@ extension AppSessionMutationTests {
     for transition in ["account", "relay", "cancel"] {
       for relayRejects in [false, true] {
         var release: CheckedContinuation<Void, Never>?
-        var pushes = 0
+        let push = expectation(description: "obsolete post")
+        push.isInverted = true
         let started = expectation(description: "post publication started")
         let (session, container) = try makeSession(
           disableNostrStartup: false, hasConnectedRelays: { true },
@@ -224,16 +225,17 @@ extension AppSessionMutationTests {
             if relayRejects { throw URLError(.cannotConnectToHost) }
             return SentPayloadReceipt(rumorEventID: "late-post", publishedEventIDs: [])
           },
-          enqueuePushNotification: { _ in pushes += 1 }
+          enqueuePushNotification: { _ in push.fulfill() }
         )
         try session.identityService.createNewIdentity()
         let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+        let peer = try TestKeyMaterialFactory.makePubkeyHex()
         let target = try insertSessionFixture(
-          in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner]
+          in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner, peer]
         )
         let publication = Task {
           await session.createSessionPostAwaitingRelay(
-            url: "https://example.com", note: nil, session: target, reviewedPeerPubkeys: [])
+            url: "https://example.com", note: nil, session: target, reviewedPeerPubkeys: [peer])
         }
         await fulfillment(of: [started], timeout: asyncExpectationTimeoutSeconds)
         switch transition {
@@ -244,12 +246,11 @@ extension AppSessionMutationTests {
         session.composeError = "current message"
         release?.resume()
         let didCreate = await publication.value
-        await Task.yield()
+        await fulfillment(of: [push], timeout: 0.1)
 
         XCTAssertFalse(didCreate, transition)
         XCTAssertTrue(try fetchMessages(in: container.mainContext).isEmpty, transition)
         XCTAssertEqual(session.composeError, "current message", transition)
-        XCTAssertEqual(pushes, 0, transition)
       }
     }
   }

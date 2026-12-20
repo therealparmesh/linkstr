@@ -3,11 +3,6 @@ import Foundation
 // MARK: - Persistence Helpers
 
 extension AppSession {
-  func normalizedSessionName(_ value: String?) -> String? {
-    let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    return trimmed.isEmpty ? nil : trimmed
-  }
-
   func hasDeletedSession(ownerPubkey: String, sessionID: String) throws -> Bool {
     try messageStore.sessionDeletionTombstone(sessionID: sessionID, ownerPubkey: ownerPubkey) != nil
   }
@@ -82,147 +77,21 @@ extension AppSession {
     source: DirectMessageIngestSource
   ) -> Bool {
     guard let ownerPubkey = identityService.pubkeyHex else { return false }
-    let myPubkey = ownerPubkey
-
     do {
-      if source == .live {
-        guard
-          try cachedIsMemberActive(
-            sessionID: sessionID,
-            ownerPubkey: ownerPubkey,
-            memberPubkey: senderPubkey,
-            at: .now
-          )
-        else {
-          return false
-        }
-        guard
-          try cachedIsMemberActive(
-            sessionID: sessionID,
-            ownerPubkey: ownerPubkey,
-            memberPubkey: myPubkey,
-            at: .now
-          )
-        else {
-          return false
-        }
+      let membership: SessionMembership
+      if let cached = membershipCache[sessionID] {
+        membership = cached
+      } else {
+        membership = try messageStore.membership(sessionID: sessionID, ownerPubkey: ownerPubkey)
+        membershipCache[sessionID] = membership
       }
-      guard
-        try cachedIsMemberActive(
-          sessionID: sessionID,
-          ownerPubkey: ownerPubkey,
-          memberPubkey: senderPubkey,
-          at: timestamp
-        )
-      else {
-        return false
+      let now = Date.now
+      return try [senderPubkey, ownerPubkey].allSatisfy { key in
+        try membership.isActive(key, at: timestamp) && (source != .live || membership.isActive(key, at: now))
       }
-      guard
-        try cachedIsMemberActive(
-          sessionID: sessionID,
-          ownerPubkey: ownerPubkey,
-          memberPubkey: myPubkey,
-          at: timestamp
-        )
-      else {
-        return false
-      }
-      return true
     } catch {
       reportIncomingPersistenceError(error)
       return false
     }
-  }
-}
-
-// MARK: - Member Interval Cache
-
-extension AppSession {
-  func invalidateMemberIntervalCache() {
-    memberIntervalCache.removeAll()
-    memberIntervalCacheLegacy.removeAll()
-  }
-
-  func invalidateMemberIntervalCache(sessionID: String) {
-    let keysToRemove = memberIntervalCache.keys.filter { $0.hasPrefix("\(sessionID):") }
-    for key in keysToRemove { memberIntervalCache.removeValue(forKey: key) }
-    let legacyKeysToRemove = memberIntervalCacheLegacy.keys.filter {
-      $0.hasPrefix("\(sessionID):")
-    }
-    for key in legacyKeysToRemove { memberIntervalCacheLegacy.removeValue(forKey: key) }
-  }
-
-  func cachedMemberIntervals(
-    sessionID: String,
-    ownerPubkey: String,
-    memberPubkeyHash: String
-  ) throws -> [SessionMemberIntervalEntity] {
-    let cacheKey = "\(sessionID):\(memberPubkeyHash)"
-    if let cached = memberIntervalCache[cacheKey] {
-      return cached
-    }
-    let intervals = try messageStore.memberIntervals(
-      sessionID: sessionID,
-      ownerPubkey: ownerPubkey,
-      memberPubkeyHash: memberPubkeyHash
-    )
-    memberIntervalCache[cacheKey] = intervals
-    return intervals
-  }
-
-  func cachedLegacyMember(
-    sessionID: String,
-    ownerPubkey: String,
-    memberPubkeyHash: String
-  ) throws -> SessionMemberEntity? {
-    let cacheKey = "\(sessionID):\(memberPubkeyHash)"
-    if let cached = memberIntervalCacheLegacy[cacheKey] {
-      return cached
-    }
-    let allMembers = try messageStore.members(
-      sessionID: sessionID,
-      ownerPubkey: ownerPubkey,
-      activeOnly: false
-    )
-    for member in allMembers {
-      let memberKey = "\(sessionID):\(member.memberPubkeyHash)"
-      memberIntervalCacheLegacy[memberKey] = member
-    }
-    if memberIntervalCacheLegacy[cacheKey] == nil {
-      memberIntervalCacheLegacy[cacheKey] = .some(nil)
-    }
-    return memberIntervalCacheLegacy[cacheKey] ?? nil
-  }
-
-  func cachedIsMemberActive(
-    sessionID: String,
-    ownerPubkey: String,
-    memberPubkey: String,
-    at timestamp: Date
-  ) throws -> Bool {
-    guard let normalizedMemberPubkey = NostrValueNormalizer.normalizedPubkeyHex(memberPubkey) else {
-      throw NostrServiceError.invalidPubkey
-    }
-    let memberHash = LocalDataCrypto.shared.digestHex(normalizedMemberPubkey)
-    let intervals = try cachedMemberIntervals(
-      sessionID: sessionID,
-      ownerPubkey: ownerPubkey,
-      memberPubkeyHash: memberHash
-    )
-    if let matchingInterval = intervals.last(where: { $0.contains(timestamp) }) {
-      return matchingInterval.memberPubkey == normalizedMemberPubkey
-    }
-
-    guard
-      let legacyMember = try cachedLegacyMember(
-        sessionID: sessionID,
-        ownerPubkey: ownerPubkey,
-        memberPubkeyHash: memberHash
-      )
-    else {
-      return false
-    }
-    guard legacyMember.updatedAt <= timestamp else { return false }
-    return legacyMember.isActive
   }
 }
