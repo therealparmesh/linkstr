@@ -92,7 +92,7 @@ final class NostrDMService: ObservableObject, EventCreating {
   var pendingAuthenticationEvents: [String: String] = [:]
   var onRelayStatus: ((String, RelayHealthStatus, String?) -> Void)?
   var onInitialBackfillComplete: (() -> Void)?
-  var configuredRelayURLs = Set<String>()
+  private var configuredRelayURLs = Set<String>()
   var didNotifyInitialBackfillCompletion = false
 
   @Published var contactListLoadState: ContactListLoadState = .loading
@@ -134,57 +134,46 @@ final class NostrDMService: ObservableObject, EventCreating {
     onFollowList: ((ReceivedFollowList) -> Void)? = nil,
     onProfileMetadata: ((ReceivedProfileMetadata) -> Void)? = nil
   ) {
-    if isConfigured(for: keypair, relayURLs: relayURLs) {
-      self.onIncoming = onIncoming
-      self.onRelayStatus = onRelayStatus
-      self.onInitialBackfillComplete = onInitialBackfillComplete
-      self.onFollowList = onFollowList
-      self.onProfileMetadata = onProfileMetadata
+    let alreadyConfigured = isConfigured(for: keypair, relayURLs: relayURLs)
+    if !alreadyConfigured {
+      stop(clearHistory: self.keypair?.publicKey.hex != keypair.publicKey.hex)
+    }
+    // The SDK requires a lowercase scheme. Status rows use the original saved address.
+    let savedURLs = Dictionary(grouping: relayURLs) { raw in
+      guard var components = URLComponents(string: raw) else { return raw }
+      components.scheme = components.scheme?.lowercased()
+      return components.url?.absoluteString ?? raw
+    }
+    self.onIncoming = onIncoming
+    self.onRelayStatus = { url, status, message in
+      for saved in savedURLs[url] ?? [url] { onRelayStatus(saved, status, message) }
+    }
+    self.onInitialBackfillComplete = onInitialBackfillComplete
+    self.onFollowList = onFollowList
+    self.onProfileMetadata = onProfileMetadata
+    if alreadyConfigured {
       relayPool?.connect()
       return
     }
 
-    stop(clearHistory: self.keypair?.publicKey.hex != keypair.publicKey.hex)
     shouldMaintainConnection = true
-
-    applyCallbacks(
-      onIncoming: onIncoming,
-      onRelayStatus: onRelayStatus,
-      onInitialBackfillComplete: onInitialBackfillComplete,
-      onFollowList: onFollowList,
-      onProfileMetadata: onProfileMetadata
-    )
     resetBackfillState(keypair: keypair, relayURLs: relayURLs)
 
-    let validRelayURLs = reportInvalidRelays(relayURLs: relayURLs, onRelayStatus: onRelayStatus)
-    guard !validRelayURLs.isEmpty else {
+    var relays = Set<Relay>()
+    for address in savedURLs.keys {
+      guard let url = URL(string: address), let relay = try? Relay(url: url) else {
+        self.onRelayStatus?(address, .failed, "invalid relay address.")
+        continue
+      }
+      relays.insert(relay)
+    }
+    guard !relays.isEmpty else {
       contactListLoadState = .unavailable
-      onRelayStatus(
-        relayURLs.first ?? "relays",
-        .failed,
-        "no valid relay urls are configured."
-      )
+      if relayURLs.isEmpty { onRelayStatus("relays", .failed, "no valid relay urls are configured.") }
       return
     }
 
-    beginFollowListQuery(relayURLs: Set(validRelayURLs.map(\.absoluteString)))
-    configureRelayPool(
-      validRelayURLs: validRelayURLs, keypair: keypair, relayURLs: relayURLs,
-      onRelayStatus: onRelayStatus)
-  }
-
-  private func applyCallbacks(
-    onIncoming: @escaping (ReceivedDirectMessage) -> Void,
-    onRelayStatus: @escaping (String, RelayHealthStatus, String?) -> Void,
-    onInitialBackfillComplete: (() -> Void)?,
-    onFollowList: ((ReceivedFollowList) -> Void)?,
-    onProfileMetadata: ((ReceivedProfileMetadata) -> Void)?
-  ) {
-    self.onIncoming = onIncoming
-    self.onRelayStatus = onRelayStatus
-    self.onInitialBackfillComplete = onInitialBackfillComplete
-    self.onFollowList = onFollowList
-    self.onProfileMetadata = onProfileMetadata
+    configureRelayPool(relays, keypair: keypair)
   }
 
   private func resetBackfillState(keypair: Keypair, relayURLs: [String]) {
@@ -199,58 +188,23 @@ final class NostrDMService: ObservableObject, EventCreating {
       - NostrDMTimingDefaults.giftWrapTimestampObfuscationSeconds
   }
 
-  private func reportInvalidRelays(
-    relayURLs: [String],
-    onRelayStatus: @escaping (String, RelayHealthStatus, String?) -> Void
-  ) -> Set<URL> {
-    let parsedRelayURLs = relayURLs.map { ($0, URL(string: $0)) }
-    let validRelayURLs = Set(parsedRelayURLs.compactMap(\.1))
-    let invalidRelayURLs = parsedRelayURLs.compactMap { rawValue, parsedURL in
-      parsedURL == nil ? rawValue : nil
-    }
+  private func configureRelayPool(_ relays: Set<Relay>, keypair: Keypair) {
+    beginFollowListQuery(relayURLs: Set(relays.map { $0.url.absoluteString }))
+    let receiver = makeRelayReceiver()
+    relayPool = RelayPool(relays: relays, delegate: receiver)
+    startReceiving(from: receiver)
 
-    for invalidRelay in invalidRelayURLs {
-      onRelayStatus(
-        invalidRelay,
-        .failed,
-        "invalid relay url format: \(invalidRelay)"
-      )
-    }
-    return validRelayURLs
-  }
-
-  private func configureRelayPool(
-    validRelayURLs: Set<URL>,
-    keypair: Keypair,
-    relayURLs: [String],
-    onRelayStatus: @escaping (String, RelayHealthStatus, String?) -> Void
-  ) {
-    do {
-      let receiver = makeRelayReceiver()
-      let relayPool = try RelayPool(relayURLs: validRelayURLs, delegate: receiver)
-      self.relayPool = relayPool
-      startReceiving(from: receiver)
-
-      recipientFilter = Filter(
-        kinds: [EventKind.giftWrap.rawValue],
-        pubkeys: [keypair.publicKey.hex],
-        since: liveSubscriptionSince,
-        limit: backfillPageSize
-      )
-
-      followListFilter = Filter(
-        authors: [keypair.publicKey.hex],
-        kinds: [EventKind.followList.rawValue],
-        limit: 1
-      )
-
-    } catch {
-      finishFollowListQuery(unavailable: true)
-      let message = "failed to start relay pool: \(error.localizedDescription)"
-      for relayURL in relayURLs {
-        onRelayStatus(relayURL, .failed, message)
-      }
-    }
+    recipientFilter = Filter(
+      kinds: [EventKind.giftWrap.rawValue],
+      pubkeys: [keypair.publicKey.hex],
+      since: liveSubscriptionSince,
+      limit: backfillPageSize
+    )
+    followListFilter = Filter(
+      authors: [keypair.publicKey.hex],
+      kinds: [EventKind.followList.rawValue],
+      limit: 1
+    )
   }
 
   // MARK: - Lifecycle

@@ -5,6 +5,34 @@ import XCTest
 
 @MainActor
 final class NostrRelayDeliveryTests: XCTestCase {
+  func testInvalidRelayDoesNotBlockOtherConnectionsOrInitialHistory() throws {
+    let service = NostrDMService()
+    defer { service.stop() }
+    let saved = "WS://127.0.0.1:1/Case?token=Ab%2FZ"
+    let normalized = "ws://127.0.0.1:1/Case?token=Ab%2FZ"
+    let other = "ws://127.0.0.1:1/other"
+    let invalid = ["ws://[broken", "http://127.0.0.1:1"]
+    var statuses: [String: RelayHealthStatus] = [:]
+    var completed = 0
+    service.start(
+      keypair: try XCTUnwrap(Keypair()), relayURLs: invalid + [saved, other],
+      onIncoming: { _ in }, onRelayStatus: { url, status, _ in statuses[url] = status },
+      onInitialBackfillComplete: { completed += 1 })
+
+    let pool = try XCTUnwrap(service.relayPool)
+    XCTAssertEqual(Set(pool.relays.map { $0.url.absoluteString }), [normalized, other])
+    for address in invalid { XCTAssertEqual(statuses[address], .failed) }
+    service.onRelayStatus?(normalized, .connected, nil)
+    XCTAssertEqual(statuses[saved], .connected)
+
+    service.cancelHistory(relayURL: normalized)
+    service.notifyInitialBackfillCompletionIfNeeded()
+    XCTAssertEqual(completed, 0)
+    service.cancelHistory(relayURL: other)
+    service.notifyInitialBackfillCompletionIfNeeded()
+    XCTAssertEqual(completed, 1)
+  }
+
   func testHistoryStaysOrderedWithoutDelayingSendAcknowledgments() async throws {
     let service = NostrDMService()
     let owner = try XCTUnwrap(Keypair())
@@ -13,7 +41,6 @@ final class NostrRelayDeliveryTests: XCTestCase {
     service.relayPool = RelayPool(relays: [relay])
     defer { service.stop() }
     let subscriptionID = "linkstr-backfill-order"
-    service.configuredRelayURLs = [relay.url.absoluteString]
     service.activeBackfillStates[subscriptionID] = NostrDMService.BackfillState(
       kind: .recipient, relayURL: relay.url.absoluteString, page: RelayHistoryPage())
     let receiver = service.makeRelayReceiver()

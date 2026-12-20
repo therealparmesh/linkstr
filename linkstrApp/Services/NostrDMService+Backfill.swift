@@ -89,8 +89,8 @@ extension NostrDMService {
   }
 
   func notifyInitialBackfillCompletionIfNeeded() {
-    guard !didNotifyInitialBackfillCompletion, activeBackfillStates.isEmpty,
-      settledHistoryRelays.isSuperset(of: configuredRelayURLs)
+    guard !didNotifyInitialBackfillCompletion, activeBackfillStates.isEmpty, let relayPool,
+      relayPool.relays.allSatisfy({ settledHistoryRelays.contains($0.url.absoluteString) })
     else { return }
     didNotifyInitialBackfillCompletion = true
     onInitialBackfillComplete?()
