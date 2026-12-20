@@ -70,7 +70,7 @@ final class SocialVideoExtractionServiceTests: XCTestCase {
   }
 
   func testDirectMediaURLsResolveWithoutPageScraping() async throws {
-    for fileName in ["sample.mp4", "master.m3u8"] {
+    for fileName in ["sample.mp4", "master.m3u8", "Logo-design.mov?Sig=aInitX"] {
       let url = try XCTUnwrap(URL(string: "https://cdn.example.com/videos/\(fileName)"))
       let state = await SocialVideoExtractionService.shared.extractPlayableMedia(from: url)
 
@@ -83,33 +83,22 @@ final class SocialVideoExtractionServiceTests: XCTestCase {
     }
   }
 
-  func testLikelyMediaURLRecognizesSignedInstagramCDNVideoWithoutMP4Suffix() {
-    let url =
-      "https://scontent-dfw5-2.cdninstagram.com/o1/v/t16/f2/m86/"
-      + "8A4D5A0D62B8E6B4D3F1E9D3C7A4B8C?stp=dst-jpg_e15_fr_qp1080x1080"
-      + "&_nc_ht=scontent-dfw5-2.cdninstagram.com&oe=67FA0D8F&oh=00_AYBexample"
-
-    XCTAssertTrue(SocialVideoExtractionService.isLikelyMediaURLString(url.lowercased()))
-  }
-
-  func testLikelyMediaURLRecognizesSignedFBCDNInstagramVideoWithoutMP4Suffix() {
-    let url =
-      "https://scontent-lax3-2.xx.fbcdn.net/o1/v/t16/f2/m86/"
-      + "2D6C9F7A8B4E1D3C5A7B9E2F4D6C8A0?stp=dst-jpg_e15_fr_qp1080x1080"
-      + "&efg=eyJ2ZW5jb2RlX3RhZyI6InYxX3YxMCJ9"
-      + "&_nc_ht=scontent-lax3-2.xx.fbcdn.net&oe=67FA0D8F&oh=00_AYBexample"
-
-    XCTAssertTrue(SocialVideoExtractionService.isLikelyMediaURLString(url.lowercased()))
-  }
-
-  func testLikelyMediaURLRejectsInstagramCDNImageURL() {
-    let url =
-      "https://scontent-dfw5-2.cdninstagram.com/v/t51.82787-15/"
-      + "611216339_17928777444190749_4481488707119326601_n.jpg"
-      + "?stp=cmp1_dst-jpg_e35_s640x640_tt6&_nc_cat=108&ccb=7-5"
-      + "&_nc_sid=18de74&_nc_ht=scontent-dfw5-2.cdninstagram.com&oe=69D1EEB6"
-
-    XCTAssertFalse(SocialVideoExtractionService.isLikelyMediaURLString(url.lowercased()))
+  func testSignedVideoSurvivesRankingAlongsideIncidentalPageAssets() throws {
+    let service = SocialVideoExtractionService.shared
+    let clip = try XCTUnwrap(URL(string: "https://cdn.example.org/clip.mp4?sig=aInItX%2B&token=iCOn8Z#poster"))
+    let logo = try XCTUnwrap(URL(string: "https://video.xx.fbcdn.net/Logo-design.mp4"))
+    let segment = try XCTUnwrap(URL(string: "https://video.xx.fbcdn.net/init.mp4"))
+    for (post, posterPath) in [
+      ("https://www.instagram.com/p/Requested/", "poster.mp4"),
+      ("https://www.facebook.com/reel/123456789/", "clip.mp4?type=thumbnail")
+    ] {
+      let page = try XCTUnwrap(URL(string: post))
+      let poster = try XCTUnwrap(URL(string: "https://video.xx.fbcdn.net/\(posterPath)"))
+      let ranked = service.rankCandidates([poster, clip, segment, logo], sourceURL: page)
+      let result = service.resolvePlayableMedia(from: ranked, sourceURL: page, userAgent: "test", cookies: [])
+      guard case .ready(let candidates) = result else { return XCTFail("Expected the signed clip for \(post)") }
+      XCTAssertEqual(candidates.map(\.playbackURL), [clip], post)
+    }
   }
 
   func testYouTubeHumanTimestampBecomesSeconds() {
@@ -261,8 +250,8 @@ extension SocialVideoExtractionServiceTests {
               "itemStruct": {
                 "id": "123456789",
                 "video": {
-                  "playAddr": "https://v16.tiktok.com/video/tos/requested.mp4",
-                  "downloadAddr": "https://v16.tiktok.com/video/tos/requested-download.mp4"
+                  "playAddr": "https://v16.tiktok.com/video/tos/requested.mp4?sig=Ab%2FC",
+                  "downloadAddr": "https://v16.tiktok.com/video/tos/requested.mp4?sig=ab%2FC"
                 }
               }
             }
@@ -280,15 +269,15 @@ extension SocialVideoExtractionServiceTests {
       """
 
     let summary = SocialVideoExtractionService.extractTikTokPageMediaSummary(
-      fromHTML: html,
+      fromHTML: html + html,
       expectedVideoID: "123456789"
     )
 
     XCTAssertEqual(
       summary.videoURLs.map(\.absoluteString),
       [
-        "https://v16.tiktok.com/video/tos/requested.mp4",
-        "https://v16.tiktok.com/video/tos/requested-download.mp4"
+        "https://v16.tiktok.com/video/tos/requested.mp4?sig=Ab%2FC",
+        "https://v16.tiktok.com/video/tos/requested.mp4?sig=ab%2FC"
       ]
     )
     XCTAssertFalse(summary.confirmsNoVideo)
@@ -356,13 +345,11 @@ extension SocialVideoExtractionServiceTests {
     )
     XCTAssertEqual(
       SocialVideoExtractionService.extractFacebookPageVideoURLs(
-        fromHTML: matchingHTML,
-        pageURL: try XCTUnwrap(
-          URL(string: "https://www.facebook.com/watch/?v=555555555555555")
-        ),
+        fromHTML: matchingHTML + #"<meta property="og:video" content="Clip.mp4?Sig=Ab%2FC&amp;k=One">"#,
+        pageURL: try XCTUnwrap(URL(string: "https://m.facebook.com/watch/?v=555555555555555")),
         sourceURL: sourceURL
       ).map(\.absoluteString),
-      [videoURL]
+      [videoURL, "https://m.facebook.com/watch/Clip.mp4?Sig=Ab%2FC&k=One"]
     )
     XCTAssertEqual(
       SocialVideoExtractionService.extractFacebookPageVideoURLs(

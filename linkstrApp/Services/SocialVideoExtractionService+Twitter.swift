@@ -30,6 +30,21 @@ struct TwitterStatusMediaSummary: Equatable {
   let preview: TwitterStatusPreview?
 
   static let empty = TwitterStatusMediaSummary(candidateURLs: [], hasVideo: false, preview: nil)
+
+  // Different responses for the same status can supply the video, caption and thumbnail separately.
+  @Sendable static func combining(_ first: Self, _ last: Self) -> Self {
+    let preview =
+      last.preview.map {
+        TwitterStatusPreview(
+          title: $0.title ?? first.preview?.title,
+          bodyText: $0.bodyText ?? first.preview?.bodyText,
+          imageURL: $0.imageURL ?? first.preview?.imageURL)
+      } ?? first.preview
+    return Self(
+      candidateURLs: last.candidateURLs.isEmpty ? first.candidateURLs : last.candidateURLs,
+      hasVideo: first.hasVideo || last.hasVideo,
+      preview: preview)
+  }
 }
 
 struct TwitterStatusPreview: Equatable {
@@ -46,126 +61,83 @@ struct TwitterStatusResolvedPresentation: Equatable {
 actor TwitterStatusResolutionService {
   static let shared = TwitterStatusResolutionService()
 
-  private let userAgent =
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"
-    + " (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
-
-  private var mediaSummaryCache: [String: TwitterStatusMediaSummary] = [:]
-  private var presentationCache: [String: TwitterStatusResolvedPresentation] = [:]
+  private let summaries = AsyncRequestCache<String, TwitterStatusMediaSummary>(
+    maximumCachedValueCount: CacheLimits.maximumEntryCount, shouldCache: { $0.hasVideo || $0.preview != nil }
+  )
+  private let embeds = AsyncRequestCache<String, Bool>(
+    maximumCachedValueCount: CacheLimits.maximumEntryCount, shouldCache: { $0 }
+  )
 
   func mediaSummary(
     for sourceURL: URL,
     budget: MediaDiscoveryBudget? = nil
   ) async -> TwitterStatusMediaSummary {
-    guard let cacheKey = cacheKey(for: sourceURL) else {
-      return .empty
-    }
-    if let cached = mediaSummaryCache[cacheKey] {
-      return cached
-    }
-
-    let summary = await fetchMediaSummary(for: sourceURL, budget: budget)
-    if summary.hasVideo || summary.preview != nil {
-      mediaSummaryCache[cacheKey] = summary
-    }
-    return summary
+    guard let id = SocialURLHeuristics.twitterStatusID(from: sourceURL) else { return .empty }
+    return await summaries.valueForCurrentTask(for: id, merging: TwitterStatusMediaSummary.combining) {
+      await self.fetchMediaSummary(statusID: id, budget: budget)
+    } ?? .empty
   }
 
   func preview(for sourceURL: URL) async -> TwitterStatusPreview? {
-    let summary = await mediaSummary(for: sourceURL)
-    return summary.preview
+    await mediaSummary(for: sourceURL).preview
   }
 
-  func invalidate(for sourceURL: URL) {
-    guard let cacheKey = cacheKey(for: sourceURL) else { return }
-    mediaSummaryCache.removeValue(forKey: cacheKey)
-    presentationCache.removeValue(forKey: cacheKey)
+  func invalidate(for sourceURL: URL) async {
+    guard let id = SocialURLHeuristics.twitterStatusID(from: sourceURL) else { return }
+    await embeds.invalidate(id)
+    await summaries.invalidate(id)
   }
 
   func resolvedPresentation(for sourceURL: URL) async -> TwitterStatusResolvedPresentation? {
-    guard let statusID = SocialURLHeuristics.twitterStatusID(from: sourceURL) else {
-      return nil
-    }
-
-    let cacheKey = statusID
-    if let cached = presentationCache[cacheKey] {
-      return cached
-    }
-
-    async let summaryTask = mediaSummary(for: sourceURL)
-    async let embedAvailabilityTask = officialEmbedAvailable(for: sourceURL)
-
-    let summary = await summaryTask
-    let embedHTMLDocument =
-      await embedAvailabilityTask
-      ? TwitterEmbedDocumentBuilder.documentHTML(tweetID: statusID) : nil
-
-    let fallbackEmbedURL =
-      SocialURLHeuristics.twitterCanonicalStatusURL(from: sourceURL)
-      ?? URLClassifier.twitterEmbedFallbackURL(for: sourceURL)
-      ?? sourceURL
-
+    guard let id = SocialURLHeuristics.twitterStatusID(from: sourceURL),
+      let statusURL = SocialURLHeuristics.twitterCanonicalStatusURL(from: sourceURL)
+    else { return nil }
+    async let summary = mediaSummary(for: sourceURL)
+    let available = await embeds.valueForCurrentTask(
+      for: id, merging: { $0 || $1 }, load: { await self.officialEmbedAvailable(for: statusURL) })
+    let hasVideo = await summary.hasVideo
+    guard let available, !Task.isCancelled else { return nil }
+    let document = available ? TwitterEmbedDocumentBuilder.documentHTML(tweetID: id) : nil
     let strategy: URLClassifier.MediaStrategy
-    if summary.hasVideo {
-      strategy = .extractionPreferred(embedURL: fallbackEmbedURL)
-    } else if embedHTMLDocument != nil {
-      strategy = .embedOnly(embedURL: fallbackEmbedURL)
+    if hasVideo {
+      strategy = .extractionPreferred(embedURL: statusURL)
+    } else if available {
+      strategy = .embedOnly(embedURL: statusURL)
     } else {
       strategy = .link
     }
-
-    let resolved = TwitterStatusResolvedPresentation(
-      strategy: strategy,
-      embedHTMLDocument: embedHTMLDocument
-    )
-    if strategy != .link || embedHTMLDocument != nil {
-      presentationCache[cacheKey] = resolved
-    }
-    return resolved
+    return TwitterStatusResolvedPresentation(strategy: strategy, embedHTMLDocument: document)
   }
 
-  private func cacheKey(for sourceURL: URL) -> String? {
-    SocialURLHeuristics.twitterStatusID(from: sourceURL)
-  }
-
-  private func fetchMediaSummary(
-    for sourceURL: URL,
-    budget: MediaDiscoveryBudget?
-  ) async -> TwitterStatusMediaSummary {
-    guard let statusID = SocialURLHeuristics.twitterStatusID(from: sourceURL) else {
-      return .empty
-    }
-
+  private func fetchMediaSummary(statusID: String, budget: MediaDiscoveryBudget?) async -> TwitterStatusMediaSummary {
     let endpoints = [
       "https://api.vxtwitter.com/Twitter/status/\(statusID)",
       "https://api.fxtwitter.com/status/\(statusID)",
       "https://cdn.syndication.twimg.com/tweet-result?id=\(statusID)&token=0"
     ]
 
-    var fallbackSummary: TwitterStatusMediaSummary?
+    var fallback = TwitterStatusMediaSummary.empty
     for rawEndpoint in endpoints {
       guard !Task.isCancelled, budget?.permitsAttempt ?? true else {
-        return fallbackSummary ?? .empty
+        return .empty
       }
       guard let endpoint = URL(string: rawEndpoint) else { continue }
-      if let summary = await fetchMediaSummary(from: endpoint) {
-        if summary.hasVideo {
-          return summary
-        }
-        if fallbackSummary == nil || (fallbackSummary?.preview == nil && summary.preview != nil) {
-          fallbackSummary = summary
-        }
+      if let json = await fetchJSON(from: endpoint) {
+        let summary = TwitterStatusResponseParser.mediaSummary(from: json)
+        // A video type and thumbnail alone don't supply a stream.
+        if !summary.candidateURLs.isEmpty { return .combining(fallback, summary) }
+        fallback = .combining(summary, fallback)
       }
     }
 
-    return fallbackSummary ?? .empty
+    return fallback
   }
 
-  private func fetchMediaSummary(from endpoint: URL) async -> TwitterStatusMediaSummary? {
+  private func fetchJSON(from endpoint: URL) async -> [String: Any]? {
     var request = URLRequest(url: endpoint)
     request.httpMethod = "GET"
     request.timeoutInterval = SocialVideoTimingDefaults.requestTimeout
-    request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+    request.setValue(SocialVideoExtractionService.mobileUserAgent, forHTTPHeaderField: "User-Agent")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
 
     do {
@@ -178,18 +150,14 @@ actor TwitterStatusResolutionService {
         return nil
       }
 
-      return TwitterStatusResponseParser.mediaSummary(from: json)
+      return json
     } catch {
       return nil
     }
   }
 
-  private func officialEmbedAvailable(for sourceURL: URL) async -> Bool {
-    guard let statusURL = SocialURLHeuristics.twitterCanonicalStatusURL(from: sourceURL),
-      var components = URLComponents(string: "https://publish.twitter.com/oembed")
-    else {
-      return false
-    }
+  private func officialEmbedAvailable(for statusURL: URL) async -> Bool {
+    guard var components = URLComponents(string: "https://publish.twitter.com/oembed") else { return false }
 
     components.queryItems = [
       URLQueryItem(name: "url", value: statusURL.absoluteString),
@@ -198,29 +166,9 @@ actor TwitterStatusResolutionService {
       URLQueryItem(name: "theme", value: "dark"),
       URLQueryItem(name: "align", value: "center")
     ]
-    guard let endpoint = components.url else { return false }
-
-    var request = URLRequest(url: endpoint)
-    request.httpMethod = "GET"
-    request.timeoutInterval = SocialVideoTimingDefaults.requestTimeout
-    request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-    request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-    do {
-      let (data, response) = try await URLSession.shared.data(for: request)
-      guard let httpResponse = response as? HTTPURLResponse,
-        (200..<300).contains(httpResponse.statusCode),
-        !data.isEmpty,
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-        let html = json["html"] as? String
-      else {
-        return false
-      }
-
-      let trimmedHTML = html.trimmingCharacters(in: .whitespacesAndNewlines)
-      return !trimmedHTML.isEmpty
-    } catch {
+    guard let endpoint = components.url, let html = await fetchJSON(from: endpoint)?["html"] as? String else {
       return false
     }
+    return !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 }

@@ -9,10 +9,6 @@ struct SocialPostPreview: Equatable, Sendable {
 actor SocialPostResolutionService {
   static let shared = SocialPostResolutionService()
 
-  private let userAgent =
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15"
-    + " (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-
   private enum PostID: Hashable {
     case instagram(String)
     case tiktok(String)
@@ -64,7 +60,8 @@ actor SocialPostResolutionService {
 
   private func fetchInstagramPreview(for sourceURL: URL) async -> SocialPostPreview? {
     guard let canonicalURL = SocialURLHeuristics.instagramCanonicalURL(for: sourceURL),
-      let page = await SocialMediaPageLoader.loadForDiscovery(canonicalURL, userAgent: userAgent),
+      let page = await SocialMediaPageLoader.loadForDiscovery(
+        canonicalURL, userAgent: SocialVideoExtractionService.desktopUserAgent),
       let html = page.html
     else { return nil }
     return SocialPostHTMLParser.instagramPreview(from: html)
@@ -73,31 +70,11 @@ actor SocialPostResolutionService {
   // MARK: - Facebook
 
   private func fetchFacebookPreview(for sourceURL: URL) async -> SocialPostPreview? {
-    var request = URLRequest(url: sourceURL)
-    request.httpMethod = "GET"
-    request.timeoutInterval = SocialVideoTimingDefaults.requestTimeout
-    request.setValue(
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"
-        + " (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
-      forHTTPHeaderField: "User-Agent"
-    )
-    request.setValue(
-      "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      forHTTPHeaderField: "Accept"
-    )
-
-    do {
-      let (data, response) = try await URLSession.shared.data(for: request)
-      guard let httpResponse = response as? HTTPURLResponse,
-        (200..<400).contains(httpResponse.statusCode),
-        let html = String(data: data, encoding: .utf8)
-          ?? String(data: data, encoding: .isoLatin1)
-      else { return nil }
-
-      return SocialPostHTMLParser.facebookPreview(from: html)
-    } catch {
-      return nil
-    }
+    guard
+      let page = await SocialMediaPageLoader.load(sourceURL, userAgent: SocialVideoExtractionService.mobileUserAgent),
+      let html = page.html
+    else { return nil }
+    return SocialPostHTMLParser.facebookPreview(from: html)
   }
 
   // MARK: - TikTok
@@ -116,7 +93,7 @@ actor SocialPostResolutionService {
     var request = URLRequest(url: endpoint)
     request.httpMethod = "GET"
     request.timeoutInterval = SocialVideoTimingDefaults.requestTimeout
-    request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+    request.setValue(SocialVideoExtractionService.desktopUserAgent, forHTTPHeaderField: "User-Agent")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
 
     do {

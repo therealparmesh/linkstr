@@ -1,3 +1,5 @@
+import Foundation
+
 enum CacheLimits {
   static let maximumEntryCount = 200
 }
@@ -8,6 +10,7 @@ actor AsyncRequestCache<Key: Hashable & Sendable, Value: Sendable> {
   private var cachedValues: [Key: Value] = [:]
   private var cachedValueOrder: [Key] = []
   private var inFlightRequests: [Key: Task<Value?, Never>] = [:]
+  private var activeLoads: [Key: Set<UUID>] = [:]
 
   init(
     maximumCachedValueCount: Int = 0,
@@ -38,22 +41,43 @@ actor AsyncRequestCache<Key: Hashable & Sendable, Value: Sendable> {
     guard !request.isCancelled else { return nil }
     inFlightRequests[key] = nil
 
-    if let value, maximumCachedValueCount > 0, shouldCache(value) {
-      cache(value, for: key)
-    }
-
+    cache(value, for: key)
     return Task.isCancelled ? nil : value
   }
 
-  func invalidate(_ key: Key) {
-    inFlightRequests.removeValue(forKey: key)?.cancel()
-    cachedValues.removeValue(forKey: key)
-    cachedValueOrder.removeAll { $0 == key }
+  // Playback requests have independent deadlines and must inherit their caller’s cancellation.
+  func valueForCurrentTask(
+    for key: Key,
+    merging: @Sendable (Value, Value) -> Value = { _, latest in latest },
+    load: @Sendable () async -> Value?
+  ) async -> Value? {
+    guard !Task.isCancelled else { return nil }
+    if let cached = cachedValues[key] { return cached }
+
+    let id = UUID()
+    activeLoads[key, default: []].insert(id)
+    let value = await load()
+    guard activeLoads[key]?.remove(id) != nil else { return nil }
+    if activeLoads[key]?.isEmpty == true { activeLoads[key] = nil }
+    guard !Task.isCancelled, let value else { return nil }
+    let result = cachedValues[key].map { merging($0, value) } ?? value
+    cache(result, for: key)
+    return result
   }
 
-  private func cache(_ value: Value, for key: Key) {
-    cachedValues[key] = value
-    cachedValueOrder.append(key)
+  func invalidate(_ key: Key) {
+    activeLoads[key] = nil
+    inFlightRequests.removeValue(forKey: key)?.cancel()
+    if cachedValues.removeValue(forKey: key) != nil {
+      cachedValueOrder.removeAll { $0 == key }
+    }
+  }
+
+  private func cache(_ value: Value?, for key: Key) {
+    guard let value, maximumCachedValueCount > 0, shouldCache(value) else { return }
+    if cachedValues.updateValue(value, forKey: key) == nil {
+      cachedValueOrder.append(key)
+    }
 
     if cachedValues.count > maximumCachedValueCount {
       cachedValues.removeValue(forKey: cachedValueOrder.removeFirst())

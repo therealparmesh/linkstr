@@ -71,7 +71,10 @@ actor URLMetadataService {
       // Description tags live in the head. Limit the read for pages with large responses.
       var prefix = Data()
       for try await byte in bytes.prefix(96 * 1024) { prefix.append(byte) }
-      guard let html = String(bytes: prefix, encoding: .utf8) else { return nil }
+      // Stop at the last complete tag. The byte limit can split a UTF-8 character.
+      guard let end = prefix.lastIndex(of: UInt8(ascii: ">")),
+        let html = String(bytes: prefix[...end], encoding: .utf8)
+      else { return nil }
       let description =
         SocialPostHTMLParser.extractMetaContent(from: html, property: "og:description")
         ?? SocialPostHTMLParser.extractMetaContent(from: html, name: "description")

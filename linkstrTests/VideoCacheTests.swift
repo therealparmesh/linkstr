@@ -63,6 +63,11 @@ final class VideoCacheTests: XCTestCase {
     let videoDirectory = rootDirectory.appendingPathComponent("videos", isDirectory: true)
     try FileManager.default.createDirectory(at: videoDirectory, withIntermediateDirectories: true)
 
+    let outside = try downloadedMedia(in: rootDirectory, contents: "outside the cache")
+    LocalFileMetrics.touch(outside, date: Date(timeIntervalSince1970: 1))
+    try FileManager.default.createSymbolicLink(
+      at: videoDirectory.appendingPathComponent("shortcut"), withDestinationURL: outside)
+
     let oldestURL = videoDirectory.appendingPathComponent("oldest.mp4")
     let newerURL = videoDirectory.appendingPathComponent("newer.mp4")
     let newestURL = videoDirectory.appendingPathComponent("newest.mp4")
@@ -85,6 +90,7 @@ final class VideoCacheTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: oldestURL.path))
     XCTAssertTrue(FileManager.default.fileExists(atPath: newerURL.path))
     XCTAssertTrue(FileManager.default.fileExists(atPath: newestURL.path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
   }
 
 }

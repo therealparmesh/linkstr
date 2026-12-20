@@ -91,7 +91,8 @@ extension SocialVideoExtractionService {
     guard let pageID, expectedID == nil || pageID == expectedID else {
       return []
     }
-    return Self.extractOGVideoURLs(fromHTML: html)
+    let baseURL = WebNavigationGuard.allowsPage(pageURL, from: sourceURL) ? pageURL : nil
+    return Self.extractOGVideoURLs(fromHTML: html, relativeTo: baseURL)
   }
 }
 
@@ -102,90 +103,40 @@ private struct RumbleOEmbedPayload: Decodable {
 actor URLCanonicalizationService {
   static let shared = URLCanonicalizationService()
 
-  private var cache: [String: URL] = [:]
-  private var rumbleEmbedURLCache: [String: URL] = [:]
+  private let canonicalURLs = AsyncRequestCache<URL, URL>(maximumCachedValueCount: CacheLimits.maximumEntryCount)
+  private let rumbleEmbeds = AsyncRequestCache<URL, URL>(maximumCachedValueCount: CacheLimits.maximumEntryCount)
 
   func canonicalPlaybackURL(for sourceURL: URL) async -> URL {
-    let cacheKey = sourceURL.absoluteString
-    if let cached = cache[cacheKey] {
-      return cached
+    if let canonical = SocialURLHeuristics.instagramCanonicalURL(for: sourceURL) { return canonical }
+    if SocialURLHeuristics.isTikTokShortURL(sourceURL) {
+      return await canonicalURLs.valueForCurrentTask(for: sourceURL) {
+        await self.resolvedTikTokPostURL(from: sourceURL)
+      } ?? sourceURL
     }
-
-    let resolved = await resolveUncached(sourceURL)
-    let skipCacheOnIdentity =
-      Self.requiresFacebookPageResolution(sourceURL)
-      || SocialURLHeuristics.isTikTokShortURL(sourceURL)
-    if !skipCacheOnIdentity || resolved != sourceURL {
-      cache[cacheKey] = resolved
-    }
-    return resolved
-  }
-
-  func preferredRumbleEmbedURL(for sourceURL: URL) async -> URL? {
-    let cacheKey = sourceURL.absoluteString
-    if let cached = rumbleEmbedURLCache[cacheKey] {
-      return cached
-    }
-
-    let resolved = await rumbleEmbedURL(from: sourceURL)
-    if let resolved {
-      rumbleEmbedURLCache[cacheKey] = resolved
-    }
-    return resolved
-  }
-
-  func invalidate(for sourceURL: URL) {
-    let cacheKey = sourceURL.absoluteString
-    cache.removeValue(forKey: cacheKey)
-    rumbleEmbedURLCache.removeValue(forKey: cacheKey)
-  }
-
-  private func resolveUncached(_ sourceURL: URL) async -> URL {
-    if let instagramCanonicalURL = SocialURLHeuristics.instagramCanonicalURL(for: sourceURL) {
-      return instagramCanonicalURL
-    }
-
-    if SocialURLHeuristics.isTikTokShortURL(sourceURL),
-      let tikTokCanonicalURL = await resolvedTikTokPostURL(from: sourceURL)
-    {
-      return tikTokCanonicalURL
-    }
-
-    guard SocialURLHeuristics.isFacebookHost(sourceURL) else {
+    guard SocialURLHeuristics.isFacebookHost(sourceURL), !URLClassifier.isDedicatedEmbedURL(sourceURL) else {
       return sourceURL
     }
-
-    if URLClassifier.isDedicatedEmbedURL(sourceURL) {
-      return sourceURL
-    }
-
     guard Self.requiresFacebookPageResolution(sourceURL) else {
       return Self.canonicalFacebookURL(from: sourceURL) ?? sourceURL
     }
+    return await canonicalURLs.valueForCurrentTask(for: sourceURL) {
+      let resolved = await self.resolvedFacebookURL(from: sourceURL)
+      return resolved == sourceURL ? nil : resolved
+    } ?? sourceURL
+  }
 
-    if let canonical = await resolvedFacebookURL(from: sourceURL) {
-      return canonical
+  func preferredRumbleEmbedURL(for sourceURL: URL) async -> URL? {
+    await rumbleEmbeds.valueForCurrentTask(for: sourceURL) {
+      await self.rumbleEmbedURL(from: sourceURL)
     }
+  }
 
-    if let fallback = fallbackCanonicalFacebookURL(from: sourceURL) {
-      return fallback
-    }
-
-    let parts = SocialURLHeuristics.normalizedPathComponents(for: sourceURL)
-    if parts.first == "watch" {
-      return Self.canonicalFacebookURL(from: sourceURL) ?? sourceURL
-    }
-
-    return sourceURL
+  func invalidate(for sourceURL: URL) async {
+    await canonicalURLs.invalidate(sourceURL)
+    await rumbleEmbeds.invalidate(sourceURL)
   }
 
   private static func requiresFacebookPageResolution(_ sourceURL: URL) -> Bool {
-    guard SocialURLHeuristics.isFacebookHost(sourceURL),
-      !URLClassifier.isDedicatedEmbedURL(sourceURL)
-    else {
-      return false
-    }
-
     let parts = SocialURLHeuristics.normalizedPathComponents(for: sourceURL)
     if parts.first == "reel" || parts.first == "reels" {
       return false
@@ -231,14 +182,14 @@ actor URLCanonicalizationService {
   }
 
   private func resolvedFacebookURL(from sourceURL: URL) async -> URL? {
-    guard
-      let page = await SocialMediaPageLoader.load(
-        sourceURL,
-        userAgent: SocialVideoExtractionService.mobileUserAgent
-      )
-    else { return nil }
-
-    return Self.canonicalFacebookURL(pageFinalURL: page.finalURL, html: page.html)
+    if let page = await SocialMediaPageLoader.load(
+      sourceURL, userAgent: SocialVideoExtractionService.mobileUserAgent
+    ), let canonical = Self.canonicalFacebookURL(pageFinalURL: page.finalURL, html: page.html) {
+      return canonical
+    }
+    if let fallback = fallbackCanonicalFacebookURL(from: sourceURL) { return fallback }
+    guard SocialURLHeuristics.normalizedPathComponents(for: sourceURL).first == "watch" else { return nil }
+    return Self.canonicalFacebookURL(from: sourceURL)
   }
 
   static func canonicalFacebookURL(pageFinalURL: URL, html: String?) -> URL? {
@@ -302,10 +253,7 @@ actor URLCanonicalizationService {
   }
 
   private func rumbleEmbedURL(from sourceURL: URL) async -> URL? {
-    let parts = sourceURL.pathComponents
-      .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased() }
-      .filter { !$0.isEmpty }
-    if parts.first == "embed" {
+    if SocialURLHeuristics.normalizedPathComponents(for: sourceURL).first == "embed" {
       return sourceURL
     }
 

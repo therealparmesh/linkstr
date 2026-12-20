@@ -207,12 +207,11 @@ private final class MediaCandidateCollector: NSObject, WKNavigationDelegate, WKS
   private let userAgent: String
 
   private var continuation: CheckedContinuation<[URL], Never>?
-  private var discoveryDeadlineTask: Task<Void, Never>?
+  private var discoveryDeadlineTask: Task<Void, Error>?
+  private var candidateGraceTask: Task<Void, Error>?
   private var hasCommittedPage = false
   private var candidateSet: Set<URL>
   private var candidateOrder: [URL] = []
-  private var webView: WKWebView?
-  private var contentController: WKUserContentController?
 
   init(sourceURL: URL, userAgent: String, excluding related: Set<URL>) {
     self.sourceURL = sourceURL
@@ -238,12 +237,15 @@ private final class MediaCandidateCollector: NSObject, WKNavigationDelegate, WKS
       )
     )
     config.userContentController = controller
-    self.contentController = controller
 
     let webView = WKWebView(frame: .zero, configuration: config)
     webView.navigationDelegate = self
     webView.customUserAgent = userAgent
-    self.webView = webView
+    defer {
+      controller.removeScriptMessageHandler(forName: "linkstrVideo")
+      webView.stopLoading()
+      webView.navigationDelegate = nil
+    }
 
     let urls = await withTaskCancellationHandler {
       await withCheckedContinuation { (continuation: CheckedContinuation<[URL], Never>) in
@@ -253,19 +255,7 @@ private final class MediaCandidateCollector: NSObject, WKNavigationDelegate, WKS
           return
         }
 
-        discoveryDeadlineTask = Task { [weak self] in
-          do {
-            try await Task.sleep(
-              for: .seconds(SocialVideoTimingDefaults.webViewProbeTimeout))
-          } catch {
-            return
-          }
-          guard let self else { return }
-          await MainActor.run {
-            self.finish()
-          }
-        }
-
+        discoveryDeadlineTask = finishAfter(SocialVideoTimingDefaults.webViewProbeTimeout)
         webView.load(WebNavigationGuard.webViewRequest(for: sourceURL))
       }
     } onCancel: {
@@ -274,24 +264,33 @@ private final class MediaCandidateCollector: NSObject, WKNavigationDelegate, WKS
       }
     }
 
-    defer { cleanup() }
     guard !Task.isCancelled, !urls.isEmpty else { return ([], []) }
-    let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
-    return (urls, cookies)
+    let cookies = await playbackCookies(from: config.websiteDataStore.httpCookieStore)
+    return Task.isCancelled ? ([], []) : (urls, cookies)
   }
 
-  private func cleanup() {
-    discoveryDeadlineTask?.cancel()
-    discoveryDeadlineTask = nil
-    candidateGraceTask?.cancel()
-    candidateGraceTask = nil
+  private func finishAfter(_ seconds: TimeInterval) -> Task<Void, Error> {
+    Task { [weak self] in
+      try await Task.sleep(for: .seconds(seconds))
+      self?.finish()
+    }
+  }
 
-    contentController?.removeScriptMessageHandler(forName: "linkstrVideo")
-    contentController = nil
-
-    webView?.stopLoading()
-    webView?.navigationDelegate = nil
-    webView = nil
+  // WebKit can stall after returning a video URL. Keep the URL if the cookie request times out.
+  private func playbackCookies(from store: WKHTTPCookieStore) async -> [HTTPCookie] {
+    let stream = AsyncStream<[HTTPCookie]> { continuation in
+      let timeout = Task {
+        try await Task.sleep(for: .seconds(SocialVideoTimingDefaults.requestTimeout))
+        continuation.finish()
+      }
+      continuation.onTermination = { _ in timeout.cancel() }
+      store.getAllCookies { cookies in
+        continuation.yield(cookies)
+        continuation.finish()
+      }
+    }
+    var iterator = stream.makeAsyncIterator()
+    return await iterator.next() ?? []
   }
 
   private static let highConfidencePatterns = [
@@ -300,9 +299,8 @@ private final class MediaCandidateCollector: NSObject, WKNavigationDelegate, WKS
     "video.xx.fbcdn.net", "cdninstagram.com", "video.twimg.com"
   ]
 
-  private var candidateGraceTask: Task<Void, Never>?
-
   private func registerCandidate(_ url: URL, from frame: WKFrameInfo) {
+    guard continuation != nil else { return }
     let origin = frame.securityOrigin
     guard origin.protocol == "https", origin.port == 0 || origin.port == 443,
       let frameOrigin = URL(string: "https://\(origin.host)"),
@@ -321,22 +319,15 @@ private final class MediaCandidateCollector: NSObject, WKNavigationDelegate, WKS
         discoveryDeadlineTask = nil
 
         guard candidateGraceTask == nil else { return }
-        candidateGraceTask = Task { [weak self] in
-          do {
-            try await Task.sleep(
-              for: .seconds(SocialVideoTimingDefaults.candidateCollectionGracePeriod))
-          } catch {
-            return
-          }
-          guard let self else { return }
-          await MainActor.run { self.finish() }
-        }
+        candidateGraceTask = finishAfter(SocialVideoTimingDefaults.candidateCollectionGracePeriod)
       }
     }
   }
 
   private func finish() {
     guard let continuation else { return }
+    discoveryDeadlineTask?.cancel()
+    candidateGraceTask?.cancel()
     continuation.resume(returning: candidateOrder)
     self.continuation = nil
   }

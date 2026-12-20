@@ -18,7 +18,6 @@ extension SocialPostParserTests {
 
     let preview = SocialPostHTMLParser.facebookPreview(from: html)
 
-    XCTAssertNotNil(preview)
     XCTAssertEqual(
       preview?.bodyText,
       "DM me for parts and you can jump on the remix \u{1f3c6}\u{1f970}"
@@ -34,7 +33,6 @@ extension SocialPostParserTests {
 
     let preview = SocialPostHTMLParser.facebookPreview(from: html)
 
-    XCTAssertNotNil(preview)
     XCTAssertEqual(preview?.authorName, "John Smith")
   }
 
@@ -68,23 +66,6 @@ extension SocialPostParserTests {
     )
   }
 
-  func testFacebookPreviewReturnsNilForEmptyHTML() {
-    let preview = SocialPostHTMLParser.facebookPreview(from: "")
-    XCTAssertNil(preview)
-  }
-
-  func testFacebookPreviewReturnsNilForHTMLWithNoRelevantMeta() {
-    let html = """
-      <html><head>
-      <meta property="og:type" content="website" />
-      <meta property="og:site_name" content="Facebook" />
-      </head></html>
-      """
-
-    let preview = SocialPostHTMLParser.facebookPreview(from: html)
-    XCTAssertNil(preview)
-  }
-
   func testFacebookPreviewAuthorNilWhenTitleHasTooFewParts() {
     let html = """
       <html><head>
@@ -95,7 +76,6 @@ extension SocialPostParserTests {
 
     let preview = SocialPostHTMLParser.facebookPreview(from: html)
 
-    XCTAssertNotNil(preview)
     XCTAssertEqual(preview?.bodyText, "some text")
     XCTAssertNil(preview?.authorName)
   }
@@ -123,7 +103,6 @@ extension SocialPostParserTests {
 
     let preview = SocialPostHTMLParser.facebookPreview(from: html)
 
-    XCTAssertNotNil(preview)
     XCTAssertEqual(preview?.bodyText, "A cool video about cats")
     XCTAssertNil(preview?.authorName)
     XCTAssertNil(preview?.imageURL)

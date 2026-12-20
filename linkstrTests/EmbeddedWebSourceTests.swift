@@ -128,25 +128,6 @@ final class EmbeddedWebSourceTests: XCTestCase {
     XCTAssertEqual(readiness, [true])
   }
 
-  func testFacebookVideoUsesOfficialOEmbedWithoutReplacingReels() throws {
-    let videoURL = try XCTUnwrap(
-      URL(string: "https://m.facebook.com/watch/?v=123456789012345")
-    )
-    guard case .html(let document, let baseURL) = EmbeddedWebSource.facebookVideo(for: videoURL)
-    else {
-      return XCTFail("Expected a Facebook oEmbed document")
-    }
-
-    XCTAssertEqual(baseURL?.absoluteString, "https://www.facebook.com")
-    XCTAssertTrue(document.contains("https://graph.facebook.com/oembed_video?"))
-    XCTAssertTrue(document.contains("123456789012345"))
-    XCTAssertNil(
-      EmbeddedWebSource.facebookVideo(
-        for: try XCTUnwrap(URL(string: "https://www.facebook.com/reel/123456789012345/"))
-      )
-    )
-  }
-
   @MainActor
   func testBlockedWebNavigationDoesNotInvalidateTheEmbed() {
     let coordinator = EmbeddedWebView.Coordinator()
@@ -226,57 +207,37 @@ private extension EmbeddedWebSourceTests {
 
 extension EmbeddedWebSourceTests {
   @MainActor
-  func testFacebookStalledRequestShowsFallbackAndCanRecover() async throws {
-    let url = try XCTUnwrap(URL(string: "https://www.facebook.com/watch/?v=123456789012345"))
-    guard case .html(let document, _) = EmbeddedWebSource.facebookVideo(for: url) else {
-      return XCTFail("Expected a managed Facebook document")
-    }
-    let coordinator = EmbeddedWebView.Coordinator()
-    let config = WKWebViewConfiguration()
-    let handlerName = EmbeddedWebView.Coordinator.metricsHandlerName
-    config.userContentController.add(coordinator, name: handlerName)
-    installManualFacebookFallbackTimer(in: config)
-    config.userContentController.addUserScript(
-      WKUserScript(
-        source: "window.fetch = () => new Promise(resolve => { window.resolveEmbed = resolve; });",
-        injectionTime: .atDocumentStart, forMainFrameOnly: true
-      ))
-    let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 600), configuration: config)
-    coordinator.source = .html(document: document, baseURL: nil)
-    defer {
-      config.userContentController.removeScriptMessageHandler(forName: handlerName)
-      coordinator.clearHandlers()
-      webView.stopLoading()
-    }
-    let ready = expectation(description: "stalled request presents recovery guidance")
-    coordinator.onContentReadyChange = { if $0 { ready.fulfill() } }
-    await loadEmbedFixture(document, in: webView)
-    _ = try await webView.evaluateJavaScript("window.runFallbackTimer()")
-    await fulfillment(of: [ready], timeout: 5)
-    let fallback = try await webView.evaluateJavaScript(
-      "document.querySelector('.linkstr-embed-fallback')?.textContent ?? ''"
-    )
-    XCTAssertEqual(fallback as? String, EmbeddedWebSource.fallbackMessage)
-    let recovered = try await webView.callAsyncJavaScript(
-      """
-      await new Promise(resolve => {
-        const observer = new MutationObserver(() => {
-          if (document.querySelector('#facebook-container iframe')) {
-            observer.disconnect();
-            resolve();
-          }
+  func testFacebookVideoRequestsOfficialOEmbedAndRecoversFromStalledRequest() async throws {
+    let reel = try XCTUnwrap(URL(string: "https://www.facebook.com/reel/123456789012345/"))
+    XCTAssertNil(EmbeddedWebSource.facebookVideo(for: reel))
+
+    try await withStalledFacebookVideo(
+      fetch: """
+        window.fetch = url => new Promise(resolve => {
+          window.requestedURL = new URL(url);
+          window.resolveEmbed = resolve;
         });
-        observer.observe(document.querySelector('#facebook-container'), { childList: true });
+        """
+    ) { webView in
+      let endpoint = try await webView.evaluateJavaScript("requestedURL.origin + requestedURL.pathname")
+      let permalink = try await webView.evaluateJavaScript("requestedURL.searchParams.get('url')")
+      XCTAssertEqual(endpoint as? String, "https://graph.facebook.com/oembed_video")
+      XCTAssertEqual(permalink as? String, "https://m.facebook.com/watch/?v=123456789012345")
+
+      let recovered = try await webView.callAsyncJavaScript(
+        """
         window.resolveEmbed({ ok: true, json: async () => ({ html:
           '<span style="width:360px;height:640px">' +
           '<iframe title="video" style="width:360px;height:640px;border:0"></iframe></span>'
         }) });
-      });
-      return !!document.querySelector('#facebook-container iframe') &&
-        !document.querySelector('.linkstr-embed-fallback');
-      """, arguments: [:], in: nil, contentWorld: .page)
-    XCTAssertEqual(recovered as? Bool, true)
-    try await assertFacebookPlayerResizesWithoutCropping(webView)
+        // Let the response and mutation observer run before checking the player.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return !!document.querySelector('#facebook-container iframe') &&
+          !document.querySelector('.linkstr-embed-fallback');
+        """, arguments: [:], in: nil, contentWorld: .page)
+      XCTAssertEqual(recovered as? Bool, true)
+      try await self.assertFacebookPlayerResizesWithoutCropping(webView)
+    }
   }
 
   @MainActor
@@ -299,24 +260,42 @@ extension EmbeddedWebSourceTests {
 
   @MainActor
   func testFacebookSDKStallShowsFallbackWithoutPreventingLatePlayer() async throws {
-    let url = try XCTUnwrap(URL(string: "https://www.facebook.com/watch/?v=123456789012345"))
-    guard case .html(let document, _) = EmbeddedWebSource.facebookVideo(for: url) else {
+    try await withStalledFacebookVideo(
+      fetch: """
+        window.fetch = async () => ({ ok: true, json: async () => ({
+          html: '<div id="sdk-placeholder"></div>'
+        }) });
+        """
+    ) { webView in
+      let recovered = try await webView.callAsyncJavaScript(
+        """
+        const placeholder = document.querySelector('#sdk-placeholder');
+        if (!placeholder) return false;
+        placeholder.innerHTML = '<iframe title="video"></iframe>';
+        await Promise.resolve();
+        return !!document.querySelector('#sdk-placeholder iframe') &&
+          !document.querySelector('.linkstr-embed-fallback');
+        """, arguments: [:], in: nil, contentWorld: .page)
+      XCTAssertEqual(recovered as? Bool, true)
+    }
+  }
+
+  @MainActor
+  private func withStalledFacebookVideo(
+    fetch: String, checkRecovery: (WKWebView) async throws -> Void
+  ) async throws {
+    let url = try XCTUnwrap(URL(string: "https://m.facebook.com/watch/?v=123456789012345"))
+    guard case .html(let document, let base) = EmbeddedWebSource.facebookVideo(for: url) else {
       return XCTFail("Expected a managed Facebook document")
     }
+    XCTAssertEqual(base?.absoluteString, "https://www.facebook.com")
     let coordinator = EmbeddedWebView.Coordinator()
     let config = WKWebViewConfiguration()
     let handlerName = EmbeddedWebView.Coordinator.metricsHandlerName
     config.userContentController.add(coordinator, name: handlerName)
     installManualFacebookFallbackTimer(in: config)
     config.userContentController.addUserScript(
-      WKUserScript(
-        source: """
-          window.fetch = async () => ({ ok: true, json: async () => ({
-            html: '<div id="sdk-placeholder"></div>'
-          }) });
-          """,
-        injectionTime: .atDocumentStart, forMainFrameOnly: true
-      ))
+      WKUserScript(source: fetch, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 600), configuration: config)
     coordinator.source = .html(document: document, baseURL: nil)
     defer {
@@ -324,28 +303,16 @@ extension EmbeddedWebSourceTests {
       coordinator.clearHandlers()
       webView.stopLoading()
     }
-    let ready = expectation(description: "SDK stall presents recovery guidance")
+    let ready = expectation(description: "stall presents recovery guidance")
     coordinator.onContentReadyChange = { if $0 { ready.fulfill() } }
     await loadEmbedFixture(document, in: webView)
-    let sdkPlaceholder = try await webView.evaluateJavaScript("!!document.querySelector('#sdk-placeholder')")
-    XCTAssertEqual(sdkPlaceholder as? Bool, true)
     _ = try await webView.evaluateJavaScript("window.runFallbackTimer()")
     await fulfillment(of: [ready], timeout: 5)
     let fallback = try await webView.evaluateJavaScript(
       "document.querySelector('.linkstr-embed-fallback')?.textContent ?? ''"
     )
     XCTAssertEqual(fallback as? String, EmbeddedWebSource.fallbackMessage)
-    let recovered = try await webView.callAsyncJavaScript(
-      """
-      const placeholder = document.querySelector('#sdk-placeholder');
-      if (!placeholder) return false;
-      placeholder.innerHTML = '<iframe title="video"></iframe>';
-      // Let the embed's mutation observer remove the fallback.
-      await Promise.resolve();
-      return !!document.querySelector('#sdk-placeholder iframe') &&
-        !document.querySelector('.linkstr-embed-fallback');
-      """, arguments: [:], in: nil, contentWorld: .page)
-    XCTAssertEqual(recovered as? Bool, true)
+    try await checkRecovery(webView)
   }
 
   private func installManualFacebookFallbackTimer(in config: WKWebViewConfiguration) {

@@ -97,7 +97,7 @@ extension SocialVideoExtractionService {
     fromHTML html: String,
     expectedVideoID: String
   ) -> (videoURLs: [URL], confirmsNoVideo: Bool) {
-    var seen = Set<String>()
+    var seen = Set<URL>()
     var urls: [URL] = []
     var foundImagePost = false
 
@@ -118,11 +118,9 @@ extension SocialVideoExtractionService {
       foundImagePost = foundImagePost || item.imagePost?.images.isEmpty == false
       for rawURL in [item.video?.playAddr, item.video?.downloadAddr].compactMap({ $0 }) {
         let normalized = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = normalized.lowercased()
-        guard key.hasPrefix("https://"),
-          isLikelyMediaURLString(key),
-          seen.insert(key).inserted,
-          let url = URL(string: normalized)
+        let lower = normalized.lowercased()
+        guard lower.hasPrefix("https://"), isLikelyMediaURLString(lower),
+          let url = URL(string: normalized), seen.insert(url).inserted
         else {
           continue
         }
@@ -178,13 +176,11 @@ extension SocialVideoExtractionService {
         rawURLs.append(contentsOf: bitRate.playAddr.urlList)
       }
 
-      var seen = Set<String>()
+      var seen = Set<URL>()
       return rawURLs.compactMap { raw in
         let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalized.isEmpty, seen.insert(normalized.lowercased()).inserted else {
-          return nil
-        }
-        return URL(string: normalized)
+        guard !normalized.isEmpty, let url = URL(string: normalized), seen.insert(url).inserted else { return nil }
+        return url
       }
     } catch {
       return []

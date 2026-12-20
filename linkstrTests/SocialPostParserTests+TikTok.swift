@@ -3,85 +3,32 @@ import XCTest
 @testable import linkstr
 
 extension SocialPostParserTests {
+  func testTikTokPreviewTrimsTitleAndAuthor() {
+    let preview = SocialPostHTMLParser.tikTokPreview(from: [
+      "type": "video", "title": "  a clip #comedy #fyp  \n", "author_name": "  Author  "
+    ])
+    XCTAssertEqual(preview, SocialPostPreview(bodyText: "a clip #comedy #fyp", authorName: "Author", imageURL: nil))
+  }
 
-  // MARK: - TikTok preview from JSON
-
-  func testTikTokPreviewExtractsTitleAndAuthor() {
-    let json: [String: Any] = [
-      "version": "1.0",
-      "type": "video",
-      "title": "#normmacdonald #normmacdonaldlive #comedy #fyp #jokes ",
-      "author_name": "Norm Macdonald",
-      "author_url": "https://www.tiktok.com/@norm.macdonald_"
-    ]
-
-    let preview = SocialPostHTMLParser.tikTokPreview(from: json)
-
-    XCTAssertNotNil(preview)
+  func testTikTokPreviewKeepsEachAvailableFieldIndependently() throws {
+    let image = try XCTUnwrap(URL(string: "https://cdn.example.org/poster.jpg"))
     XCTAssertEqual(
-      preview?.bodyText, "#normmacdonald #normmacdonaldlive #comedy #fyp #jokes")
-    XCTAssertEqual(preview?.authorName, "Norm Macdonald")
+      SocialPostHTMLParser.tikTokPreview(from: ["title": "a clip"]),
+      SocialPostPreview(bodyText: "a clip", authorName: nil, imageURL: nil))
+    XCTAssertEqual(
+      SocialPostHTMLParser.tikTokPreview(from: ["author_name": "Author"]),
+      SocialPostPreview(bodyText: nil, authorName: "Author", imageURL: nil))
+    XCTAssertEqual(
+      SocialPostHTMLParser.tikTokPreview(from: ["thumbnail_url": image.absoluteString]),
+      SocialPostPreview(bodyText: nil, authorName: nil, imageURL: image))
   }
 
-  func testTikTokPreviewHandlesMissingTitle() {
-    let json: [String: Any] = [
-      "author_name": "SomeCreator"
-    ]
-
-    let preview = SocialPostHTMLParser.tikTokPreview(from: json)
-
-    XCTAssertNotNil(preview)
-    XCTAssertNil(preview?.bodyText)
-    XCTAssertEqual(preview?.authorName, "SomeCreator")
+  func testTikTokPreviewRejectsMissingOrUnusableMetadata() {
+    for json: [String: Any] in [
+      [:], ["title": "", "author_name": "   "], ["title": 12345, "author_name": true],
+      ["thumbnail_url": "http://example.org/poster.jpg"]
+    ] {
+      XCTAssertNil(SocialPostHTMLParser.tikTokPreview(from: json), "\(json)")
+    }
   }
-
-  func testTikTokPreviewHandlesMissingAuthor() {
-    let json: [String: Any] = [
-      "title": "a cool video"
-    ]
-
-    let preview = SocialPostHTMLParser.tikTokPreview(from: json)
-
-    XCTAssertNotNil(preview)
-    XCTAssertEqual(preview?.bodyText, "a cool video")
-    XCTAssertNil(preview?.authorName)
-  }
-
-  func testTikTokPreviewReturnsNilForEmptyJSON() {
-    let preview = SocialPostHTMLParser.tikTokPreview(from: [:])
-    XCTAssertNil(preview)
-  }
-
-  func testTikTokPreviewTrimsWhitespace() {
-    let json: [String: Any] = [
-      "title": "  some title  \n",
-      "author_name": "  Author  "
-    ]
-
-    let preview = SocialPostHTMLParser.tikTokPreview(from: json)
-
-    XCTAssertEqual(preview?.bodyText, "some title")
-    XCTAssertEqual(preview?.authorName, "Author")
-  }
-
-  func testTikTokPreviewIgnoresEmptyStrings() {
-    let json: [String: Any] = [
-      "title": "",
-      "author_name": "   "
-    ]
-
-    let preview = SocialPostHTMLParser.tikTokPreview(from: json)
-    XCTAssertNil(preview)
-  }
-
-  func testTikTokPreviewIgnoresNonStringValues() {
-    let json: [String: Any] = [
-      "title": 12345,
-      "author_name": true
-    ]
-
-    let preview = SocialPostHTMLParser.tikTokPreview(from: json)
-    XCTAssertNil(preview)
-  }
-
 }

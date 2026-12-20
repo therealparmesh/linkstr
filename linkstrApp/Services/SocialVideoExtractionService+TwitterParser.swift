@@ -12,7 +12,7 @@ enum TwitterStatusResponseParser {
     }
 
     var candidateURLs: [URL] = []
-    var seen = Set<String>()
+    var seen = Set<URL>()
 
     collectNestedMediaURLs(from: mediaContainer, into: &candidateURLs, seen: &seen)
     collectRootMediaURLs(from: json, into: &candidateURLs, seen: &seen)
@@ -88,8 +88,8 @@ enum TwitterStatusResponseParser {
   }
 
   private static func formattedPreviewTitle(name: String?, screenName: String?) -> String? {
-    let trimmedName = normalizedText(name)
-    let trimmedScreenName = normalizedText(screenName)
+    let trimmedName = SocialPostHTMLParser.normalizedText(name)
+    let trimmedScreenName = SocialPostHTMLParser.normalizedText(screenName)
 
     switch (trimmedName, trimmedScreenName) {
     case (let name?, let screenName?):
@@ -137,14 +137,14 @@ enum TwitterStatusResponseParser {
   private static func previewBodyText(from json: [String: Any]) -> String? {
     if let tweet = json["tweet"] as? [String: Any] {
       for key in ["text", "full_text", "content"] {
-        if let value = normalizedText(tweet[key] as? String) {
+        if let value = SocialPostHTMLParser.normalizedText(tweet[key] as? String) {
           return value
         }
       }
     }
 
     for key in ["text", "full_text", "tweetText"] {
-      if let value = normalizedText(json[key] as? String) {
+      if let value = SocialPostHTMLParser.normalizedText(json[key] as? String) {
         return value
       }
     }
@@ -180,14 +180,14 @@ enum TwitterStatusResponseParser {
   private static func collectMediaURL(
     _ rawValue: Any?,
     into urls: inout [URL],
-    seen: inout Set<String>
+    seen: inout Set<URL>
   ) {
     guard let raw = rawValue as? String else { return }
     let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     let lower = normalized.lowercased()
     guard lower.hasPrefix("https://"), SocialVideoExtractionService.isLikelyMediaURLString(lower),
       let url = URL(string: normalized),
-      seen.insert(lower).inserted
+      seen.insert(url).inserted
     else {
       return
     }
@@ -197,7 +197,7 @@ enum TwitterStatusResponseParser {
   private static func collectNestedMediaURLs(
     from value: Any,
     into urls: inout [URL],
-    seen: inout Set<String>
+    seen: inout Set<URL>
   ) {
     if let dictionary = value as? [String: Any] {
       for nestedValue in dictionary.values {
@@ -219,7 +219,7 @@ enum TwitterStatusResponseParser {
   private static func collectRootMediaURLs(
     from json: [String: Any],
     into urls: inout [URL],
-    seen: inout Set<String>
+    seen: inout Set<URL>
   ) {
     for key in ["media_extended", "mediaDetails", "media", "mediaURLs"] {
       guard let rootMediaValue = json[key] else { continue }
@@ -230,13 +230,9 @@ enum TwitterStatusResponseParser {
   private static func validatedPreviewURL(from rawValue: String?) -> URL? {
     guard let rawValue else { return nil }
     let normalized = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard normalized.lowercased().hasPrefix("https://") else { return nil }
-    return URL(string: normalized)
-  }
-
-  private static func normalizedText(_ value: String?) -> String? {
-    guard let value else { return nil }
-    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-    return trimmed.isEmpty ? nil : trimmed
+    guard normalized.lowercased().hasPrefix("https://"), let url = URL(string: normalized),
+      !URLClassifier.isDirectVideoURL(url), url.pathExtension.lowercased() != "m3u8"
+    else { return nil }
+    return url
   }
 }

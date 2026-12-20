@@ -56,12 +56,10 @@ enum HTMLTextDecoder {
   }
 }
 
-final class SocialVideoExtractionService: NSObject {
+final class SocialVideoExtractionService: Sendable {
   static let shared = SocialVideoExtractionService()
 
-  private override init() {
-    super.init()
-  }
+  private init() {}
 
   // MARK: - Shared resolution
 
@@ -73,8 +71,9 @@ final class SocialVideoExtractionService: NSObject {
   ) -> ExtractionState? {
     let viable = candidates.filter { url in
       guard url.scheme?.lowercased() == "https" else { return false }
+      if url == sourceURL, URLClassifier.isDirectVideoURL(url) { return true }
       let asset = assetTokenText(url, sourceURL: sourceURL)
-      guard !Self.blockedVisualAssetTokens.contains(where: asset.contains) else { return false }
+      guard !hasAssetToken(Self.blockedVisualAssetTokens, in: asset) else { return false }
       return matchesSourceIdentity(url, sourceURL: sourceURL)
     }
     guard !viable.isEmpty else { return nil }
@@ -220,7 +219,7 @@ extension SocialVideoExtractionService {
 
   private func negativeSignalScore(value: String, host: String) -> Int {
     var score = 0
-    if Self.blockedPlaybackCandidateTokens.contains(where: value.contains) {
+    if hasAssetToken(Self.blockedPlaybackCandidateTokens, in: value) {
       score -= 40
     }
     if host.contains("cdninstagram")
@@ -233,11 +232,20 @@ extension SocialVideoExtractionService {
     return score
   }
 
+  private func hasAssetToken(_ tokens: [String], in value: String) -> Bool {
+    let end = value.firstIndex(of: "?") ?? value.endIndex
+    if tokens.contains(where: value[..<end].contains) { return true }
+    // Match whole query labels so opaque signatures containing "init" are not discarded.
+    return value[end...].split { !$0.isLetter && !$0.isNumber }.contains { word in
+      tokens.contains { $0 == word }
+    }
+  }
+
   private func assetTokenText(_ url: URL, sourceURL: URL) -> String {
     // Instagram's opaque signatures can contain words like "init" by chance.
-    let value = url.absoluteString.lowercased()
+    let value = url.absoluteString.prefix { $0 != "#" }.lowercased()
     guard SocialURLHeuristics.isInstagramHost(sourceURL) else { return value }
-    return String(value.prefix { $0 != "?" && $0 != "#" })
+    return String(value.prefix { $0 != "?" })
   }
 
   // MARK: - Header construction
@@ -338,7 +346,7 @@ extension SocialVideoExtractionService {
     "https://api21-normal-c-useast2a.tiktokv.com/aweme/v1/feed/"
   ]
   static let blockedVisualAssetTokens = [
-    "logo", "watermark", "avatar", "icon", "poster", "thumb", "sprite", "preview", "init"
+    "logo", "watermark", "avatar", "icon", "poster", "thumb", "thumbnail", "sprite", "preview", "init"
   ]
   static let blockedPlaybackCandidateTokens =
     blockedVisualAssetTokens + ["audio", "mute", "sticker", "ads", "track"]

@@ -10,7 +10,7 @@ enum SocialPostHTMLParser {
   static func instagramPreview(from html: String) -> SocialPostPreview? {
     let bodyText = instagramBodyText(from: html)
     let authorName = instagramAuthorName(from: html)
-    let imageURL = instagramImageURL(from: html)
+    let imageURL = openGraphImageURL(from: html)
     guard bodyText != nil || authorName != nil || imageURL != nil else { return nil }
     return SocialPostPreview(bodyText: bodyText, authorName: authorName, imageURL: imageURL)
   }
@@ -67,7 +67,7 @@ enum SocialPostHTMLParser {
   static func facebookPreview(from html: String) -> SocialPostPreview? {
     let bodyText = facebookBodyText(from: html)
     let authorName = facebookAuthorName(from: html)
-    let imageURL = facebookImageURL(from: html)
+    let imageURL = openGraphImageURL(from: html)
     guard bodyText != nil || authorName != nil || imageURL != nil else { return nil }
     return SocialPostPreview(bodyText: bodyText, authorName: authorName, imageURL: imageURL)
   }
@@ -75,10 +75,7 @@ enum SocialPostHTMLParser {
   // MARK: - Facebook HTML parsing
 
   private static func facebookBodyText(from html: String) -> String? {
-    if let ogDescription = extractMetaContent(from: html, property: "og:description") {
-      return normalizedText(ogDescription)
-    }
-    return nil
+    normalizedText(extractMetaContent(from: html, property: "og:description"))
   }
 
   private static func facebookAuthorName(from html: String) -> String? {
@@ -87,13 +84,6 @@ enum SocialPostHTMLParser {
     guard parts.count >= 3 else { return nil }
     let candidate = parts[parts.count - 2]
     return normalizedText(candidate)
-  }
-
-  private static func facebookImageURL(from html: String) -> URL? {
-    guard let raw = extractMetaContent(from: html, property: "og:image") else { return nil }
-    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard trimmed.lowercased().hasPrefix("https://") else { return nil }
-    return URL(string: trimmed)
   }
 
   // MARK: - Instagram HTML parsing
@@ -114,13 +104,6 @@ enum SocialPostHTMLParser {
     }
 
     return nil
-  }
-
-  private static func instagramImageURL(from html: String) -> URL? {
-    guard let raw = extractMetaContent(from: html, property: "og:image") else { return nil }
-    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard trimmed.lowercased().hasPrefix("https://") else { return nil }
-    return URL(string: trimmed)
   }
 
   private static func instagramAuthorName(from html: String) -> String? {
@@ -178,6 +161,13 @@ enum SocialPostHTMLParser {
   }
 
   // MARK: - HTML meta tag extraction
+
+  private static func openGraphImageURL(from html: String) -> URL? {
+    guard let raw = extractMetaContent(from: html, property: "og:image") else { return nil }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed.lowercased().hasPrefix("https://") else { return nil }
+    return URL(string: trimmed)
+  }
 
   static func extractMetaContent(from html: String, property: String) -> String? {
     extractMetaContent(from: html, attributeName: "property", attributeValue: property)

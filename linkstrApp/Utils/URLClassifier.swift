@@ -41,21 +41,25 @@ enum URLClassifier {
   }
 
   static func mediaStrategy(for url: URL) -> MediaStrategy {
-    let linkType = classify(url)
-    switch linkType {
+    switch classify(url) {
     case .tiktok:
-      return tiktokMediaStrategy(for: url, linkType: linkType)
+      guard SocialURLHeuristics.isTikTokPostURL(url) else { return .link }
+      let embed = tikTokEmbedURL(for: url) ?? url
+      return SocialURLHeuristics.isTikTokPhotoURL(url)
+        ? .embedOnly(embedURL: embed) : .extractionPreferred(embedURL: embed)
     case .facebook:
-      return facebookMediaStrategy(for: url, linkType: linkType)
-    case .instagram, .telegram, .twitter:
-      guard let embed = embedURL(for: url, linkType: linkType) else { return .link }
-      return .extractionPreferred(embedURL: embed)
+      return facebookMediaStrategy(for: url)
+    case .instagram:
+      return instagramEmbedURL(for: url).map(MediaStrategy.extractionPreferred) ?? .link
+    case .telegram:
+      return .extractionPreferred(embedURL: url)
+    case .twitter:
+      return SocialURLHeuristics.twitterCanonicalStatusURL(from: url).map(MediaStrategy.extractionPreferred) ?? .link
     case .youtube:
-      guard let embedURL = embedURL(for: url, linkType: linkType) else { return .link }
-      return .embedOnly(embedURL: embedURL)
+      return youtubeEmbedURL(for: url).map(MediaStrategy.embedOnly) ?? .link
     case .rumble:
-      guard SocialURLHeuristics.isRumbleVideoURL(url) else { return .link }
-      return .embedOnly(embedURL: embedURL(for: url, linkType: linkType) ?? url)
+      // Rumble slug IDs differ from embed IDs. Keep the source until oEmbed resolves.
+      return SocialURLHeuristics.isRumbleVideoURL(url) ? .embedOnly(embedURL: url) : .link
     case .generic:
       return isDirectVideoURL(url) ? .directVideo : .link
     }
@@ -64,25 +68,6 @@ enum URLClassifier {
   static func isDirectVideoURL(_ url: URL) -> Bool {
     guard url.scheme?.lowercased() == "https", url.host != nil else { return false }
     return ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased())
-  }
-
-  private static func tiktokMediaStrategy(for url: URL, linkType: LinkType) -> MediaStrategy {
-    guard SocialURLHeuristics.isTikTokPostURL(url) else { return .link }
-    if SocialURLHeuristics.isTikTokPhotoURL(url) {
-      return .embedOnly(embedURL: embedURL(for: url, linkType: linkType) ?? url)
-    }
-    return .extractionPreferred(embedURL: embedURL(for: url, linkType: linkType) ?? url)
-  }
-
-  private static func facebookMediaStrategy(for url: URL, linkType: LinkType) -> MediaStrategy {
-    if isDedicatedEmbedURL(url) {
-      return .embedOnly(embedURL: url)
-    }
-    guard
-      SocialURLHeuristics.isFacebookReelURL(url)
-        || SocialURLHeuristics.isFacebookVideoURL(url)
-    else { return .link }
-    return .extractionPreferred(embedURL: embedURL(for: url, linkType: linkType) ?? url)
   }
 
   static func preferredMediaAspectRatio(for sourceURL: URL, strategy: MediaStrategy) -> CGFloat {
@@ -116,27 +101,6 @@ enum URLClassifier {
     }
   }
 
-  private static func embedURL(for sourceURL: URL, linkType: LinkType) -> URL? {
-    switch linkType {
-    case .tiktok:
-      return tikTokEmbedURL(for: sourceURL)
-    case .instagram:
-      return instagramEmbedURL(for: sourceURL)
-    case .facebook:
-      return facebookEmbedURL(for: sourceURL)
-    case .youtube:
-      return youtubeEmbedURL(for: sourceURL)
-    case .rumble:
-      return rumbleEmbedURL(for: sourceURL)
-    case .twitter:
-      return twitterEmbedURL(for: sourceURL)
-    case .telegram:
-      return sourceURL
-    case .generic:
-      return nil
-    }
-  }
-
   private static func tikTokEmbedURL(for sourceURL: URL) -> URL? {
     if let id = SocialURLHeuristics.tikTokPostID(from: sourceURL) {
       return URL(string: "https://www.tiktok.com/player/v1/\(id)")
@@ -151,7 +115,14 @@ enum URLClassifier {
     return components?.url ?? canonicalURL
   }
 
-  private static func facebookEmbedURL(for sourceURL: URL) -> URL? {
+  private static func facebookMediaStrategy(for url: URL) -> MediaStrategy {
+    if isDedicatedEmbedURL(url) { return .embedOnly(embedURL: url) }
+    guard SocialURLHeuristics.isFacebookReelURL(url) || SocialURLHeuristics.isFacebookVideoURL(url)
+    else { return .link }
+    return .extractionPreferred(embedURL: facebookEmbedURL(for: url))
+  }
+
+  private static func facebookEmbedURL(for sourceURL: URL) -> URL {
     let canonicalURL = canonicalFacebookWebURL(sourceURL)
 
     let path = canonicalURL.path.lowercased()
@@ -228,30 +199,6 @@ enum URLClassifier {
     return components?.url ?? sourceURL
   }
 
-  private static func rumbleEmbedURL(for sourceURL: URL) -> URL? {
-    let parts = sourceURL.pathComponents.filter { $0 != "/" }
-    guard let first = parts.first, !first.isEmpty else { return sourceURL }
-
-    // If already an embed URL, use it directly.
-    if first.lowercased() == "embed", parts.count >= 2 {
-      return sourceURL
-    }
-
-    // Rumble slug IDs (e.g. v6abcde in /v6abcde-title.html) differ from embed IDs.
-    // Return the source URL as the fallback; the async oEmbed resolution in
-    // URLCanonicalizationService provides the correct embed URL.
-    return sourceURL
-  }
-
-  private static func twitterEmbedURL(for sourceURL: URL) -> URL? {
-    guard SocialURLHeuristics.isTwitterStatusURL(sourceURL) else { return nil }
-    return twitterEmbedFallbackURL(for: sourceURL) ?? sourceURL
-  }
-
-  static func twitterEmbedFallbackURL(for sourceURL: URL) -> URL? {
-    SocialURLHeuristics.twitterCanonicalStatusURL(from: sourceURL)
-  }
-
   private static func canonicalFacebookWebURL(_ sourceURL: URL) -> URL {
     guard var components = URLComponents(url: sourceURL, resolvingAgainstBaseURL: false),
       let host = components.host?.lowercased()
@@ -308,9 +255,7 @@ extension URLClassifier {
     case .facebook:
       return parts.starts(with: ["plugins", "video.php"])
         || parts.starts(with: ["plugins", "post.php"])
-    case .youtube:
-      return parts.first == "embed" && parts.count >= 2
-    case .rumble:
+    case .youtube, .rumble:
       return parts.first == "embed" && parts.count >= 2
     case .telegram, .twitter, .generic:
       return false

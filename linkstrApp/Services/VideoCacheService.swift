@@ -189,15 +189,8 @@ actor VideoCacheService {
   }
 
   private func cachedVideoEntriesSortedByLastAccess() -> [CachedVideoEntry] {
-    let contents =
-      (try? fileManager.contentsOfDirectory(
-        at: videoDirectory,
-        includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey],
-        options: [.skipsHiddenFiles]
-      )) ?? []
-
-    return
-      Array(Set(contents + additionalMediaURLs()))
+    let contents = (try? ManagedLocalFileScope.cacheFiles(in: videoDirectory, fileManager: fileManager)) ?? []
+    return contents.union(additionalMediaURLs())
       .map { url in
         CachedVideoEntry(
           url: Self.normalized(url: url),

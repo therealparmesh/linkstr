@@ -232,8 +232,8 @@ extension SocialVideoExtractionService {
 
   // MARK: - Open Graph video extraction
 
-  static func extractOGVideoURLs(fromHTML html: String) -> [URL] {
-    pageVideoURLs(ogVideoStrings(in: html))
+  static func extractOGVideoURLs(fromHTML html: String, relativeTo pageURL: URL? = nil) -> [URL] {
+    pageVideoURLs(ogVideoStrings(in: html), relativeTo: pageURL)
   }
 
   private static func ogVideoStrings(in html: String) -> [String] {

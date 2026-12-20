@@ -43,13 +43,17 @@ final class ManagedLocalFileScope {
   func files(in cache: Cache) throws -> Set<URL> {
     let directory = cache == .videos ? videoDirectory : thumbnailDirectory
     createDirectoryIfNeeded(directory)
+    var urls = try Self.cacheFiles(in: directory, fileManager: fileManager)
+    if cache == .videos { urls.formUnion(hlsRegistry.registeredURLs) }
+    return urls
+  }
+
+  static func cacheFiles(in directory: URL, fileManager: FileManager) throws -> Set<URL> {
     let contents = try fileManager.contentsOfDirectory(
       at: directory, includingPropertiesForKeys: [.isSymbolicLinkKey], options: .skipsHiddenFiles
     )
     let files = try contents.filter { try $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true }
-    var urls = Set(files.map { $0.standardizedFileURL.resolvingSymlinksInPath() })
-    if cache == .videos { urls.formUnion(hlsRegistry.registeredURLs) }
-    return urls
+    return Set(files.map { $0.standardizedFileURL.resolvingSymlinksInPath() })
   }
 
   func thumbnailFileURL(for identifier: String, fileExtension: String) -> URL {

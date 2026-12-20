@@ -4,6 +4,17 @@ import XCTest
 
 final class SocialPostParserTests: XCTestCase {
 
+  func testOpenGraphPreviewsIgnorePagesWithOnlySiteMetadata() {
+    for html in [
+      "",
+      #"<meta property="og:type" content="website"><meta property="og:site_name" content="Facebook">"#,
+      #"<meta property="og:type" content="article"><meta property="og:site_name" content="Instagram">"#
+    ] {
+      XCTAssertNil(SocialPostHTMLParser.facebookPreview(from: html), html)
+      XCTAssertNil(SocialPostHTMLParser.instagramPreview(from: html), html)
+    }
+  }
+
   // MARK: - Instagram preview from HTML
 
   func testInstagramPreviewExtractsBodyTextFromOGDescription() {
@@ -18,7 +29,6 @@ final class SocialPostParserTests: XCTestCase {
 
     let preview = SocialPostHTMLParser.instagramPreview(from: html)
 
-    XCTAssertNotNil(preview)
     XCTAssertEqual(
       preview?.bodyText,
       "Claude's recent advancements are giving GPT a run for its money "
@@ -37,7 +47,6 @@ final class SocialPostParserTests: XCTestCase {
 
     let preview = SocialPostHTMLParser.instagramPreview(from: html)
 
-    XCTAssertNotNil(preview)
     XCTAssertEqual(preview?.bodyText, "Check out this cool thing I made")
     XCTAssertEqual(preview?.authorName, "SomeCreator")
   }
@@ -51,7 +60,6 @@ final class SocialPostParserTests: XCTestCase {
 
     let preview = SocialPostHTMLParser.instagramPreview(from: html)
 
-    XCTAssertNotNil(preview)
     XCTAssertNil(preview?.bodyText)
     XCTAssertEqual(preview?.authorName, "NASA Artemis (@nasaartemis)")
   }
@@ -89,23 +97,6 @@ final class SocialPostParserTests: XCTestCase {
       let preview = SocialPostHTMLParser.instagramPreview(from: html)
       XCTAssertEqual(preview?.authorName, "TestUser", "Failed to strip suffix: \(suffix)")
     }
-  }
-
-  func testInstagramPreviewReturnsNilForEmptyHTML() {
-    let preview = SocialPostHTMLParser.instagramPreview(from: "")
-    XCTAssertNil(preview)
-  }
-
-  func testInstagramPreviewReturnsNilForHTMLWithNoRelevantMeta() {
-    let html = """
-      <html><head>
-      <meta property="og:type" content="article" />
-      <meta property="og:site_name" content="Instagram" />
-      </head></html>
-      """
-
-    let preview = SocialPostHTMLParser.instagramPreview(from: html)
-    XCTAssertNil(preview)
   }
 
   func testInstagramMediaKindDetectsOpenGraphVideo() {
@@ -201,7 +192,6 @@ final class SocialPostParserTests: XCTestCase {
 
     let preview = SocialPostHTMLParser.instagramPreview(from: html)
 
-    XCTAssertNotNil(preview)
     // Body text falls back to the raw description since there's no quote-colon pattern
     XCTAssertEqual(preview?.bodyText, "50 likes, 2 comments - someuser on April 5, 2026")
     XCTAssertEqual(preview?.authorName, "someuser")
