@@ -1,6 +1,6 @@
 # linkstr
 
-_Last updated: December 19, 2026_
+_Last updated: December 20, 2026_
 
 linkstr is an iOS app for private link sharing on [Nostr](https://nostr.com). You create private sessions, share links with people you trust, react with emojis, and play supported video directly inside the app when a provider allows it.
 
@@ -226,7 +226,7 @@ linkstr is built around private sessions, not one-off direct messages. A session
 
 - Session rows show unread indicators when any inbound root post in that session is unread.
 - Post cards inside a session show unread indicators when that root post is unread inbound.
-- Initial relay history restore into an empty local store treats replayed inbound posts as already read. After a file restore, missing posts fetched from relays stay unread, even if the file contained no posts.
+- Initial relay history restore into an empty local store treats replayed inbound posts as already read. It ends when at least one relay finishes its history and every other relay has finished, failed, or disconnected. After a file restore, missing posts fetched from relays stay unread, even if the file contained no posts.
 - Opening an unread inbound post marks it as read.
 - Reactions do not affect unread counters.
 
@@ -278,7 +278,7 @@ Publication waits for relay `OK` acceptance with a timeout. A send succeeds only
 - Root posts, reactions, and note edits are applied only when sender and receiver are active at the event timestamp. Out-of-order events wait in memory for missing dependencies. Deleting a session clears its queued posts and updates while preserving events for other sessions.
 - `root_delete` requires the original post's sender; `session_delete` requires the session creator.
 - Each connected relay has its own history cursor for gift wraps and private preferences. A reconnect restarts that relay's history without restarting healthy relays. Outgoing messages return through their self-addressed gift wrap; no account-author gift-wrap subscription is needed.
-- History counts distinct valid events, includes each page's oldest timestamp, and probes older ranges even after a short response. Saturated timestamp boundaries increase the request limit up to 4,000. A closed, disconnected, timed-out, or invalid response leaves history incomplete; it does not advance the cursor. Relay retention and response limits can still prevent full recovery.
+- History counts distinct valid events, includes each page's oldest timestamp, and probes older ranges even after a short response. Saturated timestamp boundaries increase the request limit up to 4,000. A closed, disconnected, timed-out, or invalid response leaves history incomplete; it does not advance the cursor. A relay that closes history until the account authenticates restarts it after authentication. Relay retention and response limits can still prevent full recovery.
 - Events, completion responses, and history deadlines share an ordered queue. Publication acknowledgments and authentication can proceed while history decrypts. Initial live-subscription replay is treated as history until its completion response.
 - Live relay subscriptions use `since` filters that account for the gift-wrap timestamp obfuscation window so recently published events are not filtered out.
 
