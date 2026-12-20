@@ -276,8 +276,9 @@ extension NostrDMService {
         contactDiscovery?.complete(relayURL: relayURL, subscriptionID: subscriptionID)
         completeProfileQuery(relayURL: relayURL, subscriptionID: subscriptionID)
       }
-    case .closed(let subscriptionID, _):
-      finishBackfill(subscriptionID: subscriptionID, failed: true)
+    case .closed(let subscriptionID, let message):
+      // NIP-42: history restarts after authentication. The history deadline still applies.
+      if message.prefix != .authRequired { finishBackfill(subscriptionID: subscriptionID, failed: true) }
       completeFollowListQuery(relayURL: relayURL, subscriptionID: subscriptionID, failed: true)
       contactDiscovery?.complete(relayURL: relayURL, subscriptionID: subscriptionID, failed: true)
       completeProfileQuery(relayURL: relayURL, subscriptionID: subscriptionID, failed: true)

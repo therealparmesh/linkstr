@@ -64,6 +64,7 @@ extension NostrDMService {
     if case .incomplete = completion {
       onRelayStatus?(state.relayURL, .connected, "couldn't finish loading relay history. reconnect to try again.")
     }
+    if case .finished = completion { didLoadHistory = true }
     if !activeBackfillStates.values.contains(where: { $0.relayURL == state.relayURL }) {
       settledHistoryRelays.insert(state.relayURL)
     }
@@ -88,8 +89,9 @@ extension NostrDMService {
     settledHistoryRelays.insert(relayURL)
   }
 
+  // Relays that fail or disconnect count as settled, but at least one relay must finish its history.
   func notifyInitialBackfillCompletionIfNeeded() {
-    guard !didNotifyInitialBackfillCompletion, activeBackfillStates.isEmpty, let relayPool,
+    guard !didNotifyInitialBackfillCompletion, didLoadHistory, activeBackfillStates.isEmpty, let relayPool,
       relayPool.relays.allSatisfy({ settledHistoryRelays.contains($0.url.absoluteString) })
     else { return }
     didNotifyInitialBackfillCompletion = true

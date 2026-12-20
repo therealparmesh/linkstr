@@ -25,12 +25,33 @@ final class NostrRelayDeliveryTests: XCTestCase {
     service.onRelayStatus?(normalized, .connected, nil)
     XCTAssertEqual(statuses[saved], .connected)
 
+    // Relays that drop before finishing history don't end the initial restore.
     service.cancelHistory(relayURL: normalized)
-    service.notifyInitialBackfillCompletionIfNeeded()
-    XCTAssertEqual(completed, 0)
     service.cancelHistory(relayURL: other)
     service.notifyInitialBackfillCompletionIfNeeded()
+    XCTAssertEqual(completed, 0)
+    service.activeBackfillStates["history"] = .init(kind: .recipient, relayURL: other, page: RelayHistoryPage())
+    service.handleBackfillEOSE(relayURL: other, subscriptionID: "history")
     XCTAssertEqual(completed, 1)
+  }
+
+  func testHistoryClosedForAuthenticationWaitsForAuthentication() async throws {
+    let service = NostrDMService()
+    service.keypair = try XCTUnwrap(Keypair())
+    let relay = try Relay(url: XCTUnwrap(URL(string: "ws://127.0.0.1:1")))
+    service.relayPool = RelayPool(relays: [relay])
+    defer { service.stop() }
+    let receiver = service.makeRelayReceiver()
+    for (id, reason) in [("auth", "auth-required: sign in"), ("other", "error: shutting down")] {
+      service.activeBackfillStates[id] = .init(
+        kind: .recipient, relayURL: relay.url.absoluteString, page: RelayHistoryPage())
+      let closed = try JSONDecoder().decode(RelayResponse.self, from: Data(#"["CLOSED","\#(id)","\#(reason)"]"#.utf8))
+      receiver.relay(relay, didReceive: closed)
+    }
+    receiver.finish()
+    service.startReceiving(from: receiver)
+    await service.receiveTask?.value
+    XCTAssertEqual(Array(service.activeBackfillStates.keys), ["auth"])
   }
 
   func testHistoryStaysOrderedWithoutDelayingSendAcknowledgments() async throws {
@@ -45,20 +66,25 @@ final class NostrRelayDeliveryTests: XCTestCase {
       kind: .recipient, relayURL: relay.url.absoluteString, page: RelayHistoryPage())
     let receiver = service.makeRelayReceiver()
     var delivered: [Int64] = []
-    var completed: [[Int64]] = []
+    var finished: [[Int64]] = []
     var acknowledgedAt: Int?
     let acknowledgment = try JSONDecoder().decode(
       RelayResponse.self, from: Data(#"["OK","send",false,"restricted: read only"]"#.utf8))
     service.onRelayStatus = { _, status, _ in
-      if status == .readOnly { acknowledgedAt = delivered.count }
+      switch status {
+      case .readOnly:
+        acknowledgedAt = delivered.count
+      case .connected:
+        // The next page can't start on a disconnected relay, so history ends incomplete.
+        finished.append(delivered)
+        receiver.finish()
+      default:
+        break
+      }
     }
     service.onIncoming = {
       delivered.append($0.payload.timestamp)
       if delivered.count == 1 { receiver.relay(relay, didReceive: acknowledgment) }
-    }
-    service.onInitialBackfillComplete = {
-      completed.append(delivered)
-      receiver.finish()
     }
     for timestamp in 1...64 {
       let wrap = try wrappedPost(timestamp: Int64(timestamp), owner: owner, service: service)
@@ -68,7 +94,7 @@ final class NostrRelayDeliveryTests: XCTestCase {
     service.startReceiving(from: receiver)
     await service.receiveTask?.value
     XCTAssertEqual(delivered, Array(1...64).map(Int64.init))
-    XCTAssertEqual(completed, [delivered])
+    XCTAssertEqual(finished, [delivered])
     XCTAssertLessThan(try XCTUnwrap(acknowledgedAt), delivered.count)
   }
 

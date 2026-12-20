@@ -94,6 +94,7 @@ final class NostrDMService: ObservableObject, EventCreating {
   var onInitialBackfillComplete: (() -> Void)?
   private var configuredRelayURLs = Set<String>()
   var didNotifyInitialBackfillCompletion = false
+  var didLoadHistory = false
 
   @Published var contactListLoadState: ContactListLoadState = .loading
   var followListSubscriptionID = "linkstr-follow-list-self-\(UUID().uuidString.lowercased())"
@@ -183,6 +184,7 @@ final class NostrDMService: ObservableObject, EventCreating {
     settledHistoryRelays = []
     liveSubscriptions = [:]
     didNotifyInitialBackfillCompletion = false
+    didLoadHistory = false
     liveSubscriptionSince =
       Int(Date.now.timeIntervalSince1970)
       - NostrDMTimingDefaults.giftWrapTimestampObfuscationSeconds
@@ -239,6 +241,7 @@ final class NostrDMService: ObservableObject, EventCreating {
     backfillTimeoutTasks.values.forEach { $0.cancel() }
     backfillTimeoutTasks.removeAll()
     didNotifyInitialBackfillCompletion = false
+    didLoadHistory = false
     let pendingBatchIDs = publishAckTracker.cancelAll()
     for batchID in pendingBatchIDs {
       finishPendingPublishBatch(
