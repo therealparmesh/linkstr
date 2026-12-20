@@ -1,6 +1,6 @@
 # linkstr support
 
-_Last updated: December 19, 2026_
+_Last updated: December 20, 2026_
 
 linkstr is a private link-sharing app built on [Nostr](https://nostr.com). You create or join private sessions, share links inside those sessions, and react with emoji. This page explains how to use the app.
 
@@ -317,7 +317,7 @@ Open **settings** and tap **create backup**. Choose where to save the file in Fi
 
 The file includes your secret key, saved sessions and posts, contacts, membership and deletion history, reactions, read/archive choices, and app settings. It excludes cached videos, thumbnails, and previews. There is no password on the file. Keep it somewhere private: anyone with it can access your account.
 
-On a fresh installation or after logging out, tap **restore backup**, choose the file, review its account and saved counts, then confirm. No separate secret-key entry is needed. Cancelling or choosing an invalid file leaves saved data unchanged. Restore merges that account's retained data and keeps newer changes, including removed contacts and deleted posts. Other saved accounts are not changed. Settings come from the backup.
+On a fresh installation or after logging out, tap **restore backup**, choose the file, review its account and saved counts, then confirm. No separate secret-key entry is needed. Cancelling or choosing an invalid file leaves saved data unchanged. Restore merges that account's retained data and keeps newer changes, including removed contacts and deleted posts. Restoring several backups gives the same result in any order. Other saved accounts are not changed. Settings come from the backup.
 
 A backup can be up to 128 MiB and include up to 100 saved relays. The limit of 250,000 records also applies after merging with data already on your device. Posts, reactions, and membership changes count separately. If the merge exceeds the limit, your saved data stays unchanged.
 
