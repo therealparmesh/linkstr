@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"log"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -232,7 +233,11 @@ func (s *store) write(ctx context.Context, fn func(context.Context, *sql.Tx) err
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() {
+		if err := tx.Rollback(); err != nil && err != sql.ErrTxDone {
+			log.Printf("roll back database write: %v", err)
+		}
+	}()
 	if err := fn(ctx, tx); err != nil {
 		return err
 	}

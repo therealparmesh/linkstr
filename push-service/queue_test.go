@@ -13,15 +13,7 @@ import (
 func TestQueuedPushSurvivesRestartAndRetriesOnlyFailedDevice(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "queue.db")
-	db, err := openDatabase(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	store, err := newStore(db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, db := openTestStore(t, path)
 	for _, token := range []string{"healthy", "unavailable"} {
 		if err := store.upsertDevice(ctx, "recipient", token, "production"); err != nil {
 			t.Fatal(err)
@@ -48,15 +40,7 @@ func TestQueuedPushSurvivesRestartAndRetriesOnlyFailedDevice(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err = openDatabase(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	store, err = newStore(db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, _ = openTestStore(t, path)
 	sender = &capturingSender{}
 	drainTestPushes(t, &apiServer{store: store, sender: sender}, time.Now().Add(time.Minute))
 	if len(sender.sent) != 1 || sender.sent[0].device.DeviceToken != "unavailable" {

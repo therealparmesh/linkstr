@@ -79,7 +79,11 @@ func run(cfg config) error {
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			log.Printf("close database: %v", err)
+		}
+	}()
 
 	store, err := newStore(db)
 	if err != nil {
@@ -225,23 +229,25 @@ func (s *apiServer) handleArchiveState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "archived_conversation_ids is required")
 		return
 	}
-	archivedIDs := dedupeNonEmpty(req.ArchivedConversationIDs)
-	if req.KnownConversationIDs != nil {
-		knownIDs := make(map[string]bool, len(req.KnownConversationIDs))
-		for _, id := range req.KnownConversationIDs {
-			if id == "" || id != strings.TrimSpace(id) {
-				writeError(w, http.StatusBadRequest, "known_conversation_ids must contain nonempty conversation IDs")
-				return
-			}
-			knownIDs[id] = true
+	knownIDs := make(map[string]bool, len(req.KnownConversationIDs))
+	for _, id := range req.KnownConversationIDs {
+		if id == "" || id != strings.TrimSpace(id) {
+			writeError(w, http.StatusBadRequest, "known_conversation_ids must contain nonempty, unpadded conversation IDs")
+			return
 		}
-		for _, id := range req.ArchivedConversationIDs {
-			if !knownIDs[id] {
-				writeError(w, http.StatusBadRequest, "archived_conversation_ids must be within known_conversation_ids")
-				return
-			}
+		knownIDs[id] = true
+	}
+	for _, id := range req.ArchivedConversationIDs {
+		if id == "" || id != strings.TrimSpace(id) {
+			writeError(w, http.StatusBadRequest, "archived_conversation_ids must contain nonempty, unpadded conversation IDs")
+			return
+		}
+		if req.KnownConversationIDs != nil && !knownIDs[id] {
+			writeError(w, http.StatusBadRequest, "archived_conversation_ids must be within known_conversation_ids")
+			return
 		}
 	}
+	archivedIDs := dedupeNonEmpty(req.ArchivedConversationIDs)
 	if err := s.store.replaceArchivedConversations(r.Context(), pubkey, archivedIDs, req.KnownConversationIDs); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save archive state")
 		return

@@ -60,13 +60,7 @@ func TestEnqueuePushPrunesExpiredDedupeRows(t *testing.T) {
 
 func TestStoreStartupPrunesExpiredAndOrphanedRows(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "push-service.db")
-	db, err := openDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	if _, err := newStore(db); err != nil {
-		t.Fatalf("new store: %v", err)
-	}
+	_, db := openTestStore(t, dbPath)
 	insertExpiredDedupe(t, db)
 	if _, err := db.Exec(
 		`INSERT INTO archived_conversations (pubkey, conversation_id, updated_at) VALUES (?, ?, ?)`,
@@ -78,14 +72,7 @@ func TestStoreStartupPrunesExpiredAndOrphanedRows(t *testing.T) {
 		t.Fatalf("close database: %v", err)
 	}
 
-	db, err = openDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("reopen database: %v", err)
-	}
-	defer db.Close()
-	if _, err := newStore(db); err != nil {
-		t.Fatalf("restart store: %v", err)
-	}
+	_, db = openTestStore(t, dbPath)
 
 	var expiredCount int
 	if err := db.QueryRow(
@@ -156,11 +143,20 @@ func TestDeviceTokenMovesToCurrentPubkey(t *testing.T) {
 
 func newTestStore(t *testing.T) (*store, *sql.DB) {
 	t.Helper()
-	db, err := openDatabase(filepath.Join(t.TempDir(), "push-service.db"))
+	return openTestStore(t, filepath.Join(t.TempDir(), "push-service.db"))
+}
+
+func openTestStore(t *testing.T, path string) (*store, *sql.DB) {
+	t.Helper()
+	db, err := openDatabase(path)
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	})
 	store, err := newStore(db)
 	if err != nil {
 		t.Fatalf("new store: %v", err)

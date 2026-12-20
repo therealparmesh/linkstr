@@ -150,6 +150,8 @@ func TestInvalidArchiveStateCannotClearSavedChoices(t *testing.T) {
 	invalid := []any{
 		map[string]any{},
 		map[string]any{"archived_conversation_ids": nil},
+		map[string]any{"archived_conversation_ids": []any{nil}},
+		archiveStateRequest{ArchivedConversationIDs: []string{" padded "}},
 		map[string]any{"archived_conversation_ids": "conversation-1"},
 		map[string]any{"archived_conversation_ids": []string{}, "known_conversation_ids": false},
 		archiveStateRequest{[]string{}, []string{"conversation-1", ""}},
