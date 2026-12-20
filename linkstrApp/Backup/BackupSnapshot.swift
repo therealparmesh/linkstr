@@ -68,7 +68,9 @@ struct BackupSnapshot: Sendable {
           $0.ownerPubkey == owner
         })
     ).map {
-      .init(sessionID: $0.sessionID, pubkey: $0.encryptedMemberPubkey, start: $0.startAt, end: $0.endAt)
+      .init(
+        sessionID: $0.sessionID, pubkey: $0.encryptedMemberPubkey, start: $0.startAt, end: $0.endAt,
+        startEventID: $0.startEventID, endEventID: $0.endEventID)
     }
   }
 

@@ -68,77 +68,39 @@ extension LinkstrBackup {
     return records.sorted { $0.key < $1.key }.map(\.value)
   }
 
-  private typealias MemberChanges = [String: Bool]
+  private struct Snapshot {
+    var eventID: String?
+    var members: Set<String>
+
+    // Live sync keeps the newer event at equal timestamps. Copies without event IDs keep
+    // only the members they agree on.
+    static func resolve(_ old: Snapshot, _ new: Snapshot) -> Snapshot {
+      guard old.eventID == new.eventID else {
+        return LinkstrBackup.newerState(.distantPast, new.eventID, than: .distantPast, old.eventID) ? new : old
+      }
+      return Snapshot(eventID: old.eventID, members: old.members.intersection(new.members))
+    }
+  }
 
   private struct Membership {
     var session: Session
     var members: [Member]
-    var intervals: [Interval]
+    var snapshots: [Date: Snapshot]
 
-    // Each boundary was observed in a complete membership snapshot. At the same instant
-    // a rejoin wins, unless the final snapshot explicitly removed the member.
-    var changes: [Date: MemberChanges] {
-      var history: [Date: MemberChanges] = [session.createdAt: [:]]
-      // Older restores could change a flag but leave the last active timestamp.
-      // Keep that observation and use the intervals for the state at that time.
-      for member in members { history[member.updatedAt] = [:] }
-      for record in intervals {
-        if let end = record.end { history[end, default: [:]][record.pubkey] = false }
-      }
-      for record in intervals where record.start != record.end {
-        history[record.start, default: [:]][record.pubkey] = true
-      }
-      let tracked = Set(intervals.map(\.pubkey))
-      for member in members {
-        if !tracked.contains(member.pubkey) {
-          history[member.updatedAt, default: [:]][member.pubkey] = member.active
-        }
-        if let date = session.membershipDate { history[date, default: [:]][member.pubkey] = member.active }
-      }
-      return history
-    }
-
-    func appendHistory(with earlier: Membership?, to periods: inout [Interval]) throws {
-      let previous = earlier?.changes ?? [:]
-      let current = changes
-      var olderPending: MemberChanges = [:]
-      var newerPending: MemberChanges = [:]
+    // Every snapshot starts a new creator period, so later restores keep updates that changed no members.
+    func appendHistory(to periods: inout [Interval]) throws {
       var open: [String: Int] = [:]
-
-      func apply(_ date: Date, _ pending: inout MemberChanges, other: inout MemberChanges) throws {
-        var changed = false
-        for (member, active) in pending where (open[member] != nil) != active {
-          // Remember the other device's last observation until its next snapshot.
-          if other[member] == nil { other[member] = !active }
-          changed = true
-          if let index = open.removeValue(forKey: member) {
-            periods[index].end = date
-          } else {
-            open[member] = periods.count
-            periods.append(Interval(sessionID: session.id, pubkey: member, start: date))
-          }
-        }
-        pending.removeAll()
-        // Preserve an unchanged snapshot's date for future restores. The creator stayed
-        // present, so adjacent intervals have no effect on the visible timeline.
-        if !changed, date != session.membershipDate, let index = open[session.creator] {
+      for (date, snapshot) in snapshots.sorted(by: { $0.key < $1.key }) {
+        for (member, index) in open where member == session.creator || !snapshot.members.contains(member) {
           periods[index].end = date
-          open[session.creator] = periods.count
-          periods.append(Interval(sessionID: session.id, pubkey: session.creator, start: date))
+          periods[index].endEventID = snapshot.eventID
+          open[member] = nil
+        }
+        for member in snapshot.members.sorted() where open[member] == nil {
+          open[member] = periods.count
+          periods.append(Interval(sessionID: session.id, pubkey: member, start: date, startEventID: snapshot.eventID))
         }
         guard periods.count <= LinkstrBackup.maximumRecords else { throw BackupError.tooLarge }
-      }
-
-      // Replay only changes since each device's last snapshot. A full snapshot
-      // takes precedence over an inferred membership at the same time.
-      for date in Set(previous.keys).union(current.keys).sorted() {
-        if let changes = previous[date] { olderPending.merge(changes) { _, new in new } }
-        if let changes = current[date] { newerPending.merge(changes) { _, new in new } }
-        if current[date] == nil || (date == earlier?.session.membershipDate && date != session.membershipDate) {
-          try apply(date, &olderPending, other: &newerPending)
-        } else {
-          try apply(date, &newerPending, other: &olderPending)
-        }
       }
     }
   }
@@ -149,43 +111,75 @@ extension LinkstrBackup {
     return sessions.map { session in
       var session = session
       let members = bySession[session.id, default: []]
+      var intervals = history[session.id, default: []]
       if session.membershipDate == nil { session.membershipDate = members.map(\.updatedAt).max() }
-      return Membership(session: session, members: members, intervals: history[session.id, default: []])
+      // Sessions from before membership periods existed have only member records.
+      if intervals.isEmpty {
+        intervals = members.map {
+          Interval(
+            sessionID: session.id, pubkey: $0.pubkey, start: $0.createdAt,
+            end: $0.active ? nil : max($0.createdAt, $0.updatedAt))
+        }
+      }
+      return Membership(session: session, members: members, snapshots: Self.snapshots(session, members, intervals))
     }
   }
 
+  // Each boundary comes from a complete snapshot, so the periods containing it list that snapshot's
+  // members. Older restores could keep a member's last active time without a boundary.
+  private static func snapshots(_ session: Session, _ members: [Member], _ intervals: [Interval]) -> [Date: Snapshot] {
+    guard let final = session.membershipDate else { return [:] }
+    var dates = Set(members.map(\.updatedAt)).union([final])
+    var eventIDs: [Date: String] = [:]
+    let boundaries =
+      intervals.map { ($0.start, $0.startEventID) }
+      + intervals.compactMap { interval in interval.end.map { ($0, interval.endEventID) } }
+    for (date, eventID) in boundaries {
+      dates.insert(date)
+      if let eventID, newerState(date, eventID, than: date, eventIDs[date]) { eventIDs[date] = eventID }
+    }
+    if let eventID = session.membershipID { eventIDs[final] = eventID }
+    let active = Set(members.filter(\.active).map(\.pubkey))
+    return Dictionary(
+      uniqueKeysWithValues: dates.map { date in
+        let present =
+          date >= final
+          ? active : Set(intervals.filter { $0.start <= date && $0.end.map { date < $0 } != false }.map(\.pubkey))
+        return (date, Snapshot(eventID: eventIDs[date], members: present))
+      })
+  }
+
   private mutating func mergeMembership(local: LinkstrBackup, incoming: LinkstrBackup) throws {
-    var previous: [String: Membership] = [:]
-    let snapshots = try merge(local.memberships, incoming.memberships, key: \.session.id) { old, new in
+    let merged = try merge(local.memberships, incoming.memberships, key: \.session.id) { old, new in
       guard old.session.creator == new.session.creator else { throw BackupError.conflict }
       let takeIncoming = Self.newerState(
         new.session.membershipDate ?? new.session.createdAt, new.session.membershipID,
         than: old.session.membershipDate, old.session.membershipID)
-      previous[old.session.id] = takeIncoming ? old : new
       var winner = takeIncoming ? new : old
+      let earlier = takeIncoming ? old : new
       winner.session.archived = old.session.archived
+      winner.session.createdAt = min(winner.session.createdAt, earlier.session.createdAt)
+      winner.session.updatedAt = max(winner.session.updatedAt, earlier.session.updatedAt)
+      let selected = Set(winner.members.map(\.pubkey))
+      winner.members += earlier.members.filter { !selected.contains($0.pubkey) }
+      winner.snapshots.merge(earlier.snapshots, uniquingKeysWith: Snapshot.resolve)
       return winner
     }
     sessions = []
     members = []
     intervals = []
-    for var winner in snapshots {
-      let earlier = previous[winner.session.id]
-      try winner.appendHistory(with: earlier, to: &intervals)
-      if let earlier {
-        winner.session.createdAt = min(winner.session.createdAt, earlier.session.createdAt)
-        winner.session.updatedAt = max(winner.session.updatedAt, earlier.session.updatedAt)
-        let selected = Set(winner.members.map(\.pubkey))
-        for var member in earlier.members where !selected.contains(member.pubkey) {
-          member.active = false
-          winner.members.append(member)
+    for var membership in merged {
+      if let latest = membership.snapshots.max(by: { $0.key < $1.key }) {
+        membership.session.membershipDate = latest.key
+        membership.session.membershipID = latest.value.eventID
+        for index in membership.members.indices {
+          membership.members[index].active = latest.value.members.contains(membership.members[index].pubkey)
+          membership.members[index].updatedAt = latest.key
         }
       }
-      if let date = winner.session.membershipDate {
-        for index in winner.members.indices { winner.members[index].updatedAt = date }
-      }
-      sessions.append(winner.session)
-      members.append(contentsOf: winner.members)
+      try membership.appendHistory(to: &intervals)
+      sessions.append(membership.session)
+      members.append(contentsOf: membership.members)
     }
   }
 

@@ -111,7 +111,8 @@ extension LinkstrBackup {
       context.insert(
         try SessionMemberIntervalEntity(
           ownerPubkey: owner, sessionID: interval.sessionID, memberPubkey: interval.pubkey,
-          startAt: interval.start, endAt: interval.end))
+          startAt: interval.start, endAt: interval.end, startEventID: interval.startEventID,
+          endEventID: interval.endEventID))
     }
     for reaction in reactions {
       context.insert(

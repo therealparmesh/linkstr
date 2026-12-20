@@ -119,6 +119,7 @@ final class SessionMessageStore {
     let id = params.sessionID
     let date = params.updatedAt
     let members = params.memberPubkeys
+    let eventID = NostrValueNormalizer.normalizedEventID(params.eventID)
     guard members.contains(params.createdByPubkey),
       try sessionDeletionTombstone(sessionID: id, ownerPubkey: owner) == nil
     else { return false }
@@ -143,14 +144,16 @@ final class SessionMessageStore {
         createdAt: date, updatedAt: date)
       modelContext.insert(entity)
     }
-    try updateMembers(members, of: entity, at: date)
+    try updateMembers(members, of: entity, at: date, eventID: eventID)
     entity.membershipStateUpdatedAt = date
-    entity.membershipStateEventID = NostrValueNormalizer.normalizedEventID(params.eventID)
+    entity.membershipStateEventID = eventID
     try modelContext.save()
     return true
   }
 
-  private func updateMembers(_ normalizedMembers: [String], of session: SessionEntity, at updatedAt: Date) throws {
+  private func updateMembers(
+    _ normalizedMembers: [String], of session: SessionEntity, at updatedAt: Date, eventID: String?
+  ) throws {
     let ownerPubkey = session.ownerPubkey
     let sessionID = session.sessionID
     let current = try membership(sessionID: sessionID, ownerPubkey: ownerPubkey)
@@ -160,12 +163,12 @@ final class SessionMessageStore {
     for (hash, member) in current.members {
       let intervals = current.intervals[hash, default: []]
       if !member.isActive {
-        close(intervals, at: current.snapshotDate)
+        close(intervals, at: current.snapshotDate, eventID: session.membershipStateEventID)
       } else if member.updatedAt < updatedAt && !intervals.contains(where: { $0.endAt == nil }) {
         modelContext.insert(
           try SessionMemberIntervalEntity(
             ownerPubkey: ownerPubkey, sessionID: sessionID, memberPubkey: member.memberPubkey,
-            startAt: member.updatedAt, endAt: updatedAt))
+            startAt: member.updatedAt, endAt: updatedAt, endEventID: eventID))
       }
     }
     for key in normalizedMembers {
@@ -183,18 +186,29 @@ final class SessionMessageStore {
       if !intervals.contains(where: { $0.endAt == nil }) {
         modelContext.insert(
           try SessionMemberIntervalEntity(
-            ownerPubkey: ownerPubkey, sessionID: sessionID, memberPubkey: key, startAt: updatedAt))
+            ownerPubkey: ownerPubkey, sessionID: sessionID, memberPubkey: key, startAt: updatedAt,
+            startEventID: eventID))
       }
     }
     for member in remaining.values where member.isActive && member.updatedAt <= updatedAt {
       member.apply(isActive: false, updatedAt: updatedAt)
-      close(current.intervals[member.memberPubkeyHash, default: []], at: updatedAt)
+      close(current.intervals[member.memberPubkeyHash, default: []], at: updatedAt, eventID: eventID)
+    }
+    // Every snapshot starts a new creator period, so backups keep updates that changed no members.
+    let creator = current.intervals[LocalDataCrypto.shared.digestHex(session.createdByPubkey), default: []]
+    if let period = creator.last(where: { $0.endAt == nil }), period.startAt < updatedAt {
+      close([period], at: updatedAt, eventID: eventID)
+      modelContext.insert(
+        try SessionMemberIntervalEntity(
+          ownerPubkey: ownerPubkey, sessionID: sessionID, memberPubkey: session.createdByPubkey,
+          startAt: updatedAt, startEventID: eventID))
     }
   }
 
-  private func close(_ intervals: [SessionMemberIntervalEntity], at date: Date) {
+  private func close(_ intervals: [SessionMemberIntervalEntity], at date: Date, eventID: String?) {
     for interval in intervals where interval.endAt == nil {
       interval.endAt = max(interval.startAt, date)
+      interval.endEventID = eventID
     }
   }
 }

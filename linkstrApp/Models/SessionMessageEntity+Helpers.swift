@@ -72,6 +72,8 @@ final class SessionMemberIntervalEntity {
   var encryptedMemberPubkey: String
   var startAt: Date
   var endAt: Date?
+  var startEventID: String?
+  var endEventID: String?
 
   @Transient private var _memberPubkey: String?
   var memberPubkey: String {
@@ -87,7 +89,9 @@ final class SessionMemberIntervalEntity {
     sessionID: String,
     memberPubkey: String,
     startAt: Date,
-    endAt: Date? = nil
+    endAt: Date? = nil,
+    startEventID: String? = nil,
+    endEventID: String? = nil
   ) throws {
     self.storageID = Self.storageID(ownerPubkey: ownerPubkey)
     self.ownerPubkey = ownerPubkey
@@ -97,6 +101,8 @@ final class SessionMemberIntervalEntity {
       try LocalDataCrypto.shared.encryptString(memberPubkey, ownerPubkey: ownerPubkey) ?? ""
     self.startAt = startAt
     self.endAt = endAt
+    self.startEventID = startEventID
+    self.endEventID = endEventID
   }
 
   static func storageID(ownerPubkey: String) -> String {

@@ -82,6 +82,8 @@ struct LinkstrBackup: Codable, Sendable {
     var pubkey: String
     var start: Date
     var end: Date?
+    var startEventID: String?
+    var endEventID: String?
   }
 
   struct Reaction: Codable, Sendable {
