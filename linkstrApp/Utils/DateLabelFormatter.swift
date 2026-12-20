@@ -1,95 +1,53 @@
 import Foundation
 
 enum DateLabelFormatter {
-  private static let timeFormatter: DateFormatter = {
+  private static let timeFormatter = formatter("h:mm a")
+  private static let weekdayFormatter = formatter("EEE")
+  private static let weekdayTimeFormatter = formatter("EEE h:mm a")
+  private static let monthDayFormatter = formatter("MMM d")
+  private static let monthDayTimeFormatter = formatter("MMM d h:mm a")
+  private static let shortDateFormatter = shortDate(time: .none)
+  private static let shortDateTimeFormatter = shortDate(time: .short)
+
+  private static func formatter(_ template: String) -> DateFormatter {
     let formatter = DateFormatter()
     formatter.locale = .autoupdatingCurrent
-    formatter.setLocalizedDateFormatFromTemplate("h:mm a")
+    formatter.setLocalizedDateFormatFromTemplate(template)
     return formatter
-  }()
-
-  private static let weekdayFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = .autoupdatingCurrent
-    formatter.setLocalizedDateFormatFromTemplate("EEE")
-    return formatter
-  }()
-
-  private static let monthDayFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = .autoupdatingCurrent
-    formatter.setLocalizedDateFormatFromTemplate("MMM d")
-    return formatter
-  }()
-
-  private static let shortDateFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = .autoupdatingCurrent
-    formatter.dateStyle = .short
-    formatter.timeStyle = .none
-    return formatter
-  }()
-
-  private static let weekdayTimeFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = .autoupdatingCurrent
-    formatter.setLocalizedDateFormatFromTemplate("EEE h:mm a")
-    return formatter
-  }()
-
-  private static let monthDayTimeFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = .autoupdatingCurrent
-    formatter.setLocalizedDateFormatFromTemplate("MMM d h:mm a")
-    return formatter
-  }()
-
-  private static let shortDateTimeFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.locale = .autoupdatingCurrent
-    formatter.dateStyle = .short
-    formatter.timeStyle = .short
-    return formatter
-  }()
-
-  static func listTimestamp(for date: Date, now: Date = .now, calendar: Calendar = .current)
-    -> String
-  {
-    if calendar.isDate(date, inSameDayAs: now) {
-      return timeFormatter.string(from: date)
-    }
-    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
-      calendar.isDate(date, inSameDayAs: yesterday)
-    {
-      return "yesterday"
-    }
-    if calendar.isDate(date, equalTo: now, toGranularity: .weekOfYear) {
-      return weekdayFormatter.string(from: date)
-    }
-    if calendar.isDate(date, equalTo: now, toGranularity: .year) {
-      return monthDayFormatter.string(from: date)
-    }
-    return shortDateFormatter.string(from: date)
   }
 
-  static func messageTimestamp(
-    for date: Date, now: Date = .now, calendar: Calendar = .current
-  ) -> String {
+  private static func shortDate(time: DateFormatter.Style) -> DateFormatter {
+    let formatter = DateFormatter()
+    formatter.locale = .autoupdatingCurrent
+    formatter.dateStyle = .short
+    formatter.timeStyle = time
+    return formatter
+  }
+
+  static func listTimestamp(for date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    timestamp(for: date, now: now, calendar: calendar, includeTime: false)
+  }
+
+  static func messageTimestamp(for date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    timestamp(for: date, now: now, calendar: calendar, includeTime: true)
+  }
+
+  private static func timestamp(for date: Date, now: Date, calendar: Calendar, includeTime: Bool) -> String {
     if calendar.isDate(date, inSameDayAs: now) {
       return timeFormatter.string(from: date)
     }
     if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
       calendar.isDate(date, inSameDayAs: yesterday)
     {
-      return "yesterday, \(timeFormatter.string(from: date))"
+      return includeTime ? "yesterday, \(timeFormatter.string(from: date))" : "yesterday"
     }
     if calendar.isDate(date, equalTo: now, toGranularity: .weekOfYear) {
-      return weekdayTimeFormatter.string(from: date)
+      return (includeTime ? weekdayTimeFormatter : weekdayFormatter).string(from: date)
     }
     if calendar.isDate(date, equalTo: now, toGranularity: .year) {
-      return monthDayTimeFormatter.string(from: date)
+      return (includeTime ? monthDayTimeFormatter : monthDayFormatter).string(from: date)
     }
-    return shortDateTimeFormatter.string(from: date)
+    return (includeTime ? shortDateTimeFormatter : shortDateFormatter).string(from: date)
   }
 }
 

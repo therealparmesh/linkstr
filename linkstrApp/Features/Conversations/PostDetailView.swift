@@ -10,7 +10,7 @@ struct PostDetailView: View {
   @Environment(\.modelContext) var modelContext
   @Environment(\.openURL) var openURL
 
-  let ownerPubkey: String
+  let contacts: [String: ContactEntity]
   let sessionID: String
   let sender: String
   let back: () -> Void
@@ -32,7 +32,6 @@ struct PostDetailView: View {
   @State var activeSheet: Sheet?
   @State var detailsExpanded = false
 
-  @State var contacts: [ContactEntity] = []
   @Query var posts: [SessionMessageEntity]
   @Query var reactions: [SessionReactionEntity]
   @Query var members: [SessionMemberEntity]
@@ -46,13 +45,14 @@ struct PostDetailView: View {
     sessionID: String,
     postID: String,
     sender: String,
+    contacts: [String: ContactEntity],
     back: @escaping () -> Void,
     canDelete: Bool,
     watchInsets: EdgeInsets,
     isCovered: Bool,
     delete: @escaping () -> Void
   ) {
-    self.ownerPubkey = ownerPubkey
+    self.contacts = contacts
     self.sessionID = sessionID
     self.sender = sender
     self.back = back
@@ -134,7 +134,6 @@ struct PostDetailView: View {
   var isRefreshingMetadata: Bool { metadataRefreshRequest != nil }
 
   var body: some View {
-    let senders = Set(reactions.map(\.senderPubkey))
     Group {
       if let post {
         watchPost(post)
@@ -156,10 +155,6 @@ struct PostDetailView: View {
     .task(id: remotePostTextRequest) { await loadRemotePostText() }
     .task(id: metadataRefreshRequest) { await refreshPostMetadata() }
     .onDisappear { metadataRefreshRequest = nil }
-    .task(id: senders) {
-      contacts = (try? fetchContacts(senderPubkeys: senders)) ?? []
-      session.requestRemoteProfilesIfNeeded(pubkeyHexes: Array(senders))
-    }
     .task(id: post?.storageID) {
       guard let post else { return }
       session.markRootPostRead(postID: post.rootID)

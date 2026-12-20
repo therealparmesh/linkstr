@@ -1,5 +1,11 @@
 import Foundation
 
+extension Array where Element == ContactEntity {
+  var byPubkey: [String: ContactEntity] {
+    Dictionary(lazy.map { ($0.targetPubkey, $0) }, uniquingKeysWith: { first, _ in first })
+  }
+}
+
 struct ContactPresentation: Identifiable {
   let pubkey: String
   let identity: LinkstrResolvedIdentity
@@ -12,9 +18,6 @@ struct ContactPresentation: Identifiable {
   }
 
   static func filtered(_ rows: [Self], query: String) -> [Self] {
-    RecipientSearchLogic.filteredContacts(
-      rows, query: query, displayName: { $0.identity.displayName }, npub: { $0.identity.npub },
-      additionalNames: { $0.identity.chosenName.map { [$0] } ?? [] }
-    )
+    RecipientSearchLogic.filteredContacts(rows, query: query, identity: \.identity)
   }
 }

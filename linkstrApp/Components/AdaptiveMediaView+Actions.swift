@@ -1,9 +1,6 @@
 import Photos
 import SwiftUI
-
-#if canImport(UIKit)
-  import UIKit
-#endif
+import UIKit
 
 enum MediaPresentationGeometry {
   static func aspectRatio(for presentationSize: CGSize) -> CGFloat? {
@@ -298,51 +295,49 @@ enum LocalFileExportResult {
   case failed
 }
 
-#if canImport(UIKit)
-  struct LocalFileExportSheet: UIViewControllerRepresentable {
-    let url: URL
-    let onComplete: (LocalFileExportResult) -> Void
+struct LocalFileExportSheet: UIViewControllerRepresentable {
+  let url: URL
+  let onComplete: (LocalFileExportResult) -> Void
 
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-      private let onComplete: (LocalFileExportResult) -> Void
-      private var didComplete = false
+  final class Coordinator: NSObject, UIDocumentPickerDelegate {
+    private let onComplete: (LocalFileExportResult) -> Void
+    private var didComplete = false
 
-      init(onComplete: @escaping (LocalFileExportResult) -> Void) {
-        self.onComplete = onComplete
-      }
-
-      func documentPicker(
-        _ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]
-      ) {
-        guard !didComplete else { return }
-        didComplete = true
-        onComplete(urls.isEmpty ? .failed : .exported)
-      }
-
-      func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        guard !didComplete else { return }
-        didComplete = true
-        onComplete(.cancelled)
-      }
+    init(onComplete: @escaping (LocalFileExportResult) -> Void) {
+      self.onComplete = onComplete
     }
 
-    func makeCoordinator() -> Coordinator {
-      Coordinator(onComplete: onComplete)
+    func documentPicker(
+      _ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]
+    ) {
+      guard !didComplete else { return }
+      didComplete = true
+      onComplete(urls.isEmpty ? .failed : .exported)
     }
 
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-      let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
-      picker.delegate = context.coordinator
-      picker.allowsMultipleSelection = false
-      return picker
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+      guard !didComplete else { return }
+      didComplete = true
+      onComplete(.cancelled)
     }
-
-    func updateUIViewController(
-      _ uiViewController: UIDocumentPickerViewController,
-      context: Context
-    ) {}
   }
-#endif
+
+  func makeCoordinator() -> Coordinator {
+    Coordinator(onComplete: onComplete)
+  }
+
+  func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+    let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+    picker.delegate = context.coordinator
+    picker.allowsMultipleSelection = false
+    return picker
+  }
+
+  func updateUIViewController(
+    _ uiViewController: UIDocumentPickerViewController,
+    context: Context
+  ) {}
+}
 
 struct LinkstrMediaLoadingView: View {
   var body: some View {

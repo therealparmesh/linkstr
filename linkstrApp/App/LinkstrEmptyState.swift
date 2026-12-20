@@ -9,22 +9,6 @@ struct LinkstrCenteredEmptyStateView: View {
   var actionSystemImage: String?
   var action: (() -> Void)?
 
-  init(
-    title: String,
-    systemImage: String?,
-    description: String,
-    actionTitle: String? = nil,
-    actionSystemImage: String? = nil,
-    action: (() -> Void)? = nil
-  ) {
-    self.title = title
-    self.systemImage = systemImage
-    self.description = description
-    self.actionTitle = actionTitle
-    self.actionSystemImage = actionSystemImage
-    self.action = action
-  }
-
   var body: some View {
     VStack(spacing: LinkstrTheme.rowSpacing) {
       if let systemImage, !dynamicTypeSize.isAccessibilitySize {

@@ -178,10 +178,7 @@ extension PostDetailView {
     }
   }
   var noteText: String? {
-    guard let post else { return nil }
-    guard let note = post.note else { return nil }
-    let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-    return trimmed.isEmpty ? nil : trimmed
+    LinkstrPostPreview.text(post?.note)
   }
 
   struct PostTextRequest: Equatable {
@@ -242,22 +239,6 @@ extension PostDetailView {
       session.report(error: error)
       return false
     }
-  }
-
-  func fetchContacts(senderPubkeys: Set<String>) throws -> [ContactEntity] {
-    guard !senderPubkeys.isEmpty else { return [] }
-
-    let normalizedPubkeys = NostrValueNormalizer.dedupedNormalizedPubkeyHexes(
-      Array(senderPubkeys)
-    )
-    guard !normalizedPubkeys.isEmpty else { return [] }
-
-    let targetPubkeys = Set(normalizedPubkeys)
-    let descriptor = FetchDescriptor<ContactEntity>(
-      predicate: #Predicate { $0.ownerPubkey == ownerPubkey && targetPubkeys.contains($0.targetPubkey) },
-      sortBy: [SortDescriptor(\.createdAt)]
-    )
-    return try modelContext.fetch(descriptor)
   }
 
   func watchPost(_ post: SessionMessageEntity) -> some View {

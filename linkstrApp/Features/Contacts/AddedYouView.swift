@@ -30,14 +30,12 @@ struct AddedYouView: View {
   }
 
   private var people: [ContactPresentation] {
-    let index = Dictionary(
-      contacts.map { ($0.targetPubkey, $0) }, uniquingKeysWith: { first, _ in first })
+    let index = contacts.byPubkey
     return relationships.map { relationship in
       let key = relationship.followerPubkey
       return ContactPresentation(
         pubkey: key,
-        identity: index[key].map { session.resolvedIdentity(for: $0) }
-          ?? session.resolvedIdentity(for: key, contacts: []),
+        identity: session.resolvedIdentity(for: key, contacts: index),
         contact: index[key]
       )
     }

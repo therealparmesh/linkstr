@@ -11,12 +11,12 @@ extension AppSession {
     )
   }
 
-  func resolvedIdentity(for pubkeyHex: String, contacts: [ContactEntity]) -> LinkstrResolvedIdentity {
+  func resolvedIdentity(for pubkeyHex: String, contacts: [String: ContactEntity] = [:]) -> LinkstrResolvedIdentity {
     let normalizedPubkey = NostrValueNormalizer.normalizedPubkeyHex(pubkeyHex) ?? pubkeyHex
     if normalizedPubkey == identityService.pubkeyHex {
       return LinkstrResolvedIdentity(localAlias: nil, chosenName: currentProfileName, pubkeyHex: normalizedPubkey)
     }
-    if let contact = contacts.first(where: { $0.targetPubkey == normalizedPubkey }) {
+    if let contact = contacts[normalizedPubkey] {
       return resolvedIdentity(for: contact)
     }
     return LinkstrResolvedIdentity(
@@ -24,20 +24,6 @@ extension AppSession {
       chosenName: remoteProfilesByPubkey[normalizedPubkey]?.chosenName,
       pubkeyHex: normalizedPubkey
     )
-  }
-
-  func searchableNames(for contact: ContactEntity) -> [String] {
-    var names: [String] = []
-    if let localAlias = contact.localAlias {
-      names.append(localAlias)
-    }
-    if let chosenName = preferredChosenName(for: contact),
-      names.contains(where: { $0.localizedCaseInsensitiveCompare(chosenName) == .orderedSame })
-        == false
-    {
-      names.append(chosenName)
-    }
-    return names
   }
 }
 

@@ -1,10 +1,7 @@
 import AVFoundation
 import AVKit
 import SwiftUI
-
-#if canImport(UIKit)
-  import UIKit
-#endif
+import UIKit
 
 struct InlineVideoPlayer: View {
   @AppStorage("loopLocalVideos") private var loopLocalVideos = true

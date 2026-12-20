@@ -1,40 +1,5 @@
 import SwiftUI
 
-private struct LinkstrFieldChrome: ViewModifier {
-  func body(content: Content) -> some View {
-    content
-      .background(
-        RoundedRectangle(
-          cornerRadius: LinkstrTheme.fieldCornerRadius,
-          style: .continuous
-        )
-        .fill(LinkstrTheme.panel)
-      )
-      .overlay {
-        RoundedRectangle(
-          cornerRadius: LinkstrTheme.fieldCornerRadius,
-          style: .continuous
-        )
-        .stroke(LinkstrTheme.separator, lineWidth: 1)
-      }
-  }
-}
-
-private struct LinkstrInputField: ViewModifier {
-  var minHeight: CGFloat? = LinkstrTheme.minimumInteractiveDimension
-  var alignment: Alignment = .leading
-
-  func body(content: Content) -> some View {
-    content
-      .font(LinkstrTheme.font(.subheadline))
-      .foregroundStyle(LinkstrTheme.textPrimary)
-      .padding(.horizontal, LinkstrTheme.fieldHorizontalPadding)
-      .padding(.vertical, LinkstrTheme.fieldVerticalPadding)
-      .frame(maxWidth: .infinity, minHeight: minHeight, alignment: alignment)
-      .linkstrFieldChrome()
-  }
-}
-
 private struct LinkstrActionButtonStyle: ButtonStyle {
   @Environment(\.isEnabled) private var isEnabled
   let tint: Color
@@ -57,15 +22,19 @@ private struct LinkstrActionButtonStyle: ButtonStyle {
 }
 
 extension View {
-  func linkstrFieldChrome() -> some View {
-    modifier(LinkstrFieldChrome())
+  func linkstrFieldChrome(fill: Color = LinkstrTheme.panel) -> some View {
+    let shape = RoundedRectangle(cornerRadius: LinkstrTheme.fieldCornerRadius, style: .continuous)
+    return background(shape.fill(fill))
+      .overlay { shape.stroke(LinkstrTheme.separator, lineWidth: 1) }
   }
 
-  func linkstrInputField(
-    minHeight: CGFloat? = LinkstrTheme.minimumInteractiveDimension,
-    alignment: Alignment = .leading
-  ) -> some View {
-    modifier(LinkstrInputField(minHeight: minHeight, alignment: alignment))
+  func linkstrInputField() -> some View {
+    font(LinkstrTheme.font(.subheadline))
+      .foregroundStyle(LinkstrTheme.textPrimary)
+      .padding(.horizontal, LinkstrTheme.fieldHorizontalPadding)
+      .padding(.vertical, LinkstrTheme.fieldVerticalPadding)
+      .frame(maxWidth: .infinity, minHeight: LinkstrTheme.minimumInteractiveDimension, alignment: .leading)
+      .linkstrFieldChrome()
   }
 
   func linkstrKeyboardDismissal(_ focus: FocusState<Bool>.Binding) -> some View {

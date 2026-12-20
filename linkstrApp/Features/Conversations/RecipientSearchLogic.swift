@@ -2,27 +2,15 @@ import Foundation
 
 enum RecipientSearchLogic {
   static func filteredContacts<Contact>(
-    _ contacts: [Contact],
-    query: String,
-    displayName: (Contact) -> String,
-    npub: (Contact) -> String,
-    additionalNames: (Contact) -> [String] = { _ in [] }
+    _ contacts: [Contact], query: String, identity: (Contact) -> LinkstrResolvedIdentity
   ) -> [Contact] {
-    let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmedQuery.isEmpty else { return contacts }
-    let normalizedQuery = trimmedQuery.lowercased()
-
-    return contacts.filter { contact in
-      let candidateNames =
-        [displayName(contact)] + additionalNames(contact)
-
-      let matchesName = candidateNames.contains { candidate in
-        candidate
-          .trimmingCharacters(in: .whitespacesAndNewlines)
-          .lowercased()
-          .contains(normalizedQuery)
-      }
-      return matchesName || npub(contact).lowercased().contains(normalizedQuery)
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !term.isEmpty else { return contacts }
+    return contacts.filter {
+      let person = identity($0)
+      return person.displayName.lowercased().contains(term)
+        || person.chosenName?.lowercased().contains(term) == true
+        || person.npub.lowercased().contains(term)
     }
   }
 }

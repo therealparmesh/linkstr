@@ -51,7 +51,8 @@ struct SessionManagementSheet: View {
   var body: some View {
     let snapshot = SessionEditSnapshot(sessionEntity, members: Set(activeMembers.map(\.memberPubkey)))
     let orderedContacts = sortedContacts
-    let currentMembers = visibleCurrentMembers(contacts: orderedContacts)
+    let index = orderedContacts.byPubkey
+    let currentMembers = visibleCurrentMembers(contacts: index)
     let includesYou = session.identityService.pubkeyHex.map(draft.members.contains) ?? false
     let lookupPubkeys = orderedContacts.map(\.targetPubkey) + currentMembers.map(\.pubkey)
 
@@ -60,7 +61,7 @@ struct SessionManagementSheet: View {
         LinkstrBackgroundView()
         ScrollView {
           VStack(alignment: .leading, spacing: LinkstrTheme.sectionStackSpacing) {
-            LinkstrInsetSection(title: "session name", footer: creatorLabel) {
+            LinkstrInsetSection(title: "session name", footer: creatorLabel(contacts: index)) {
               if canManageSession {
                 TextField("session name", text: $draft.name, prompt: LinkstrTheme.placeholder("session name"))
                   .font(LinkstrTheme.font(.subheadline))
@@ -141,7 +142,7 @@ struct SessionManagementSheet: View {
             }
 
             if canManageSession {
-              if let changes = pendingChanges {
+              if let changes = pendingChanges(contacts: index) {
                 LinkstrInsetSection(title: "changes to save") {
                   Text(changes).font(LinkstrTheme.font(.subheadline)).foregroundStyle(LinkstrTheme.textPrimary)
                 }

@@ -51,7 +51,7 @@ struct ShareComposerView: View {
   }
 
   private func memberAvatars(for sessionIDs: Set<String>) -> [String: [SessionMemberAvatar]] {
-    let index = Dictionary(contacts.map { ($0.targetPubkey, $0) }, uniquingKeysWith: { first, _ in first })
+    let index = contacts.byPubkey
     return SessionMemberAvatar.grouped(
       members, sessionIDs: sessionIDs, ownerHash: ownerPubkeyHash, contacts: index, appSession: appSession
     )

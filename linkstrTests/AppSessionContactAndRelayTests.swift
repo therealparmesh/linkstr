@@ -119,6 +119,13 @@ final class AppSessionContactAndRelayTests: AppSessionTestCase {
     let resolvedIdentity = session.resolvedIdentity(for: initialContact)
     XCTAssertEqual(resolvedIdentity.displayName, "Alice Local")
     XCTAssertEqual(resolvedIdentity.aliasedChosenName, "Alice From Nostr")
+    let rows = [
+      ContactPresentation(pubkey: initialContact.targetPubkey, identity: resolvedIdentity, contact: initialContact)
+    ]
+    for query in ["  LOCAL  ", "from nostr", npub] {
+      XCTAssertEqual(ContactPresentation.filtered(rows, query: query).map(\.id), [initialContact.targetPubkey])
+    }
+    XCTAssertTrue(ContactPresentation.filtered(rows, query: "bob smith").isEmpty)
   }
 
   func testIncomingProfileMetadataPreservesOrderingAndClearedNamesAcrossRestarts() async throws {
@@ -173,8 +180,7 @@ final class AppSessionContactAndRelayTests: AppSessionTestCase {
   }
 
   func testIncomingProfileMetadataCachesNamesForNonContacts() async throws {
-    let (session, container) = try makeSession()
-    _ = container
+    let (session, _) = try makeSession()
     try session.identityService.createNewIdentity()
     let participantPubkey = try TestKeyMaterialFactory.makePubkeyHex()
 
@@ -189,7 +195,7 @@ final class AppSessionContactAndRelayTests: AppSessionTestCase {
 
     XCTAssertEqual(session.remoteProfilesByPubkey.count, 1)
     XCTAssertEqual(session.remoteProfilesByPubkey[participantPubkey]?.chosenName, "Session Peer")
-    XCTAssertEqual(session.resolvedIdentity(for: participantPubkey, contacts: []).displayName, "Session Peer")
+    XCTAssertEqual(session.resolvedIdentity(for: participantPubkey).displayName, "Session Peer")
   }
 
   func testAddContactAppliesCachedKnownProfileMetadataImmediately() async throws {
@@ -218,13 +224,12 @@ final class AppSessionContactAndRelayTests: AppSessionTestCase {
 
   func testRequestRemoteProfilesIfNeededCoalescesImmediateDuplicateRequests() async throws {
     var requestedPubkeyBatches: [[String]] = []
-    let (session, container) = try makeSession(
+    let (session, _) = try makeSession(
       requestProfileMetadata: { requestedPubkeys in
         requestedPubkeyBatches.append(requestedPubkeys.sorted())
         return true
       }
     )
-    _ = container
     try session.identityService.createNewIdentity()
     let firstPubkey = try TestKeyMaterialFactory.makePubkeyHex()
     let secondPubkey = try TestKeyMaterialFactory.makePubkeyHex()
@@ -268,7 +273,7 @@ final class AppSessionContactAndRelayTests: AppSessionTestCase {
   func testRequestRemoteProfilesIfNeededRetriesWhenLookupPathBecomesAvailable() async throws {
     var allowRequests = false
     var requestedPubkeyBatches: [[String]] = []
-    let (session, container) = try makeSession(
+    let (session, _) = try makeSession(
       requestProfileMetadata: { requestedPubkeys in
         guard allowRequests else { return false }
         requestedPubkeyBatches.append(requestedPubkeys.sorted())
@@ -276,7 +281,6 @@ final class AppSessionContactAndRelayTests: AppSessionTestCase {
       },
       remoteProfileLookupRetryNanoseconds: shortRemoteProfileLookupRetryNanoseconds
     )
-    _ = container
     try session.identityService.createNewIdentity()
     let pubkey = try TestKeyMaterialFactory.makePubkeyHex()
 

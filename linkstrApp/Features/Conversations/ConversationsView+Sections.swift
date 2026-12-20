@@ -31,12 +31,12 @@ struct SessionPostsView: View {
 
   init(
     ownerPubkey: String, sessionID: String, scrollToPostID: String? = nil,
-    startingWatchPostID: String? = nil, opensInWatch: Bool = false
+    startingWatchPostID: String? = nil
   ) {
     self.ownerPubkey = ownerPubkey
     self.sessionID = sessionID
     _pendingScrollPostID = State(initialValue: scrollToPostID)
-    _showsWatch = State(initialValue: opensInWatch)
+    _showsWatch = State(initialValue: startingWatchPostID != nil)
     _watchPostID = State(initialValue: startingWatchPostID)
 
     let rootKindRaw = SessionMessageKind.root.rawValue
@@ -93,17 +93,6 @@ struct SessionPostsView: View {
     return session.canManageSession(for: sessionEntity)
   }
 
-  var contactsByPubkey: [String: ContactEntity] {
-    var contactsByPubkey: [String: ContactEntity] = [:]
-    contactsByPubkey.reserveCapacity(contacts.count)
-
-    for contact in contacts {
-      contactsByPubkey[contact.targetPubkey] = contact
-    }
-
-    return contactsByPubkey
-  }
-
   var canShareLinks: Bool {
     let ownerHash = LocalDataCrypto.shared.digestHex(ownerPubkey)
     return members.contains { $0.memberMatchesHash(ownerHash) }
@@ -117,7 +106,7 @@ struct SessionPostsView: View {
   private var composerMemberAvatars: [SessionMemberAvatar] {
     SessionMemberAvatar.grouped(
       members, sessionIDs: [sessionID], ownerHash: LocalDataCrypto.shared.digestHex(ownerPubkey),
-      contacts: contactsByPubkey, appSession: session
+      contacts: contacts.byPubkey, appSession: session
     )[sessionID, default: []]
   }
 

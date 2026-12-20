@@ -35,13 +35,7 @@ extension NewSessionSheet {
   }
 
   var filteredContacts: [ContactEntity] {
-    RecipientSearchLogic.filteredContacts(
-      contacts,
-      query: query,
-      displayName: { session.resolvedIdentity(for: $0).displayName },
-      npub: \.npub,
-      additionalNames: { session.searchableNames(for: $0) }
-    )
+    RecipientSearchLogic.filteredContacts(contacts, query: query, identity: session.resolvedIdentity)
   }
 
   func toggle(_ npub: String) {
@@ -117,12 +111,7 @@ extension SessionManagementSheet {
   }
 
   private func contactPicker(_ available: [ContactEntity]) -> some View {
-    let matches = RecipientSearchLogic.filteredContacts(
-      available, query: query,
-      displayName: { session.resolvedIdentity(for: $0).displayName },
-      npub: \.npub,
-      additionalNames: { session.searchableNames(for: $0) }
-    )
+    let matches = RecipientSearchLogic.filteredContacts(available, query: query, identity: session.resolvedIdentity)
     return DisclosureGroup {
       LinkstrSearchField(prompt: "search contacts", text: $query)
         .focused($focusedField, equals: .search)
@@ -266,13 +255,11 @@ extension SessionManagementSheet {
     "deleting removes this session from the app and sends delete notices to known members."
   }
 
-  func visibleCurrentMembers(contacts: [ContactEntity]) -> [ContactPresentation] {
-    let index = Dictionary(contacts.map { ($0.targetPubkey, $0) }, uniquingKeysWith: { first, _ in first })
+  func visibleCurrentMembers(contacts index: [String: ContactEntity]) -> [ContactPresentation] {
     return draft.members.filter { $0 != session.identityService.pubkeyHex }.map { key in
       ContactPresentation(
         pubkey: key,
-        identity: index[key].map { session.resolvedIdentity(for: $0) }
-          ?? session.resolvedIdentity(for: key, contacts: []),
+        identity: session.resolvedIdentity(for: key, contacts: index),
         contact: index[key]
       )
     }.sorted(by: ContactPresentation.ordered)
@@ -309,13 +296,13 @@ extension SessionManagementSheet {
     }
   }
 
-  var creatorLabel: String {
+  func creatorLabel(contacts: [String: ContactEntity]) -> String {
     let key = sessionEntity.createdByPubkey
     let creator = canManageSession ? "you" : session.resolvedIdentity(for: key, contacts: contacts).displayName
     return "created by \(creator)"
   }
 
-  var pendingChanges: String? {
+  func pendingChanges(contacts: [String: ContactEntity]) -> String? {
     guard let original = draft.original else { return nil }
     func names(_ keys: Set<String>) -> String {
       keys.map { session.resolvedIdentity(for: $0, contacts: contacts).displayName }.sorted().joined(separator: ", ")

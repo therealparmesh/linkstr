@@ -25,9 +25,7 @@ struct SessionMemberAvatar {
     for member in members where sessionIDs.contains(member.sessionID) {
       guard result[member.sessionID, default: []].count < limit, !member.memberMatchesHash(ownerHash) else { continue }
       let key = member.memberPubkey
-      let identity =
-        contacts[key].map { appSession.resolvedIdentity(for: $0) }
-        ?? appSession.resolvedIdentity(for: key, contacts: [])
+      let identity = appSession.resolvedIdentity(for: key, contacts: contacts)
       result[member.sessionID, default: []].append(.init(pubkey: key, identity: identity))
     }
     return result
@@ -35,10 +33,7 @@ struct SessionMemberAvatar {
 
   static func displayName(_ pubkey: String, contacts: [String: ContactEntity], appSession: AppSession) -> String {
     guard !pubkey.isEmpty else { return "member" }
-    let identity =
-      contacts[pubkey].map { appSession.resolvedIdentity(for: $0) }
-      ?? appSession.resolvedIdentity(for: pubkey, contacts: [])
-    return identity.displayName
+    return appSession.resolvedIdentity(for: pubkey, contacts: contacts).displayName
   }
 }
 
@@ -117,7 +112,7 @@ struct ConversationsView: View {
       }
     }
 
-    let contactIndex = Dictionary(contacts.map { ($0.targetPubkey, $0) }, uniquingKeysWith: { first, _ in first })
+    let contactIndex = contacts.byPubkey
     let avatars = SessionMemberAvatar.grouped(
       members, sessionIDs: visibleSessionIDs, ownerHash: ownerPubkeyHash, contacts: contactIndex,
       appSession: appSession, limit: 3

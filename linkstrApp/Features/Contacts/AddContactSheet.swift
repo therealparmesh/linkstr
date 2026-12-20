@@ -29,7 +29,9 @@ struct AddContactSheet: View {
   @FocusState private var focusedField: Field?
 
   var body: some View {
-    let existingContact = contactForPreview
+    let key = previewPubkeyHex
+    let existingContact = contactForPreview(key)
+    let previewIdentity = key.map { preview(for: $0, contact: existingContact) }
     let actionTitle = existingContact == nil ? "add contact" : "save contact"
     NavigationStack {
       ZStack {
@@ -92,9 +94,8 @@ struct AddContactSheet: View {
           .linkstrPageContentLayout()
         }
       }
-      .task(id: previewPubkeyHex) {
-        guard let previewPubkeyHex else { return }
-        session.requestRemoteProfilesIfNeeded(pubkeyHexes: [previewPubkeyHex])
+      .task(id: key) {
+        if let key { session.requestRemoteProfilesIfNeeded(pubkeyHexes: [key]) }
       }
       .linkstrBarChrome()
       .linkstrSheetHeader(title: "add contact") {
@@ -112,7 +113,7 @@ struct AddContactSheet: View {
             icon: existingContact == nil ? "person.crop.circle.badge.plus" : "checkmark",
             action: confirmFollow
           )
-          .disabled(!canSubmit)
+          .disabled(!canSubmit(key))
         }
       }
       .sheet(item: $confirmation) { confirmed in
@@ -124,7 +125,7 @@ struct AddContactSheet: View {
         )
       }
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        if let footerStatus {
+        if let footerStatus = footerStatus(for: key) {
           LinkstrSheetStatusFooter(
             message: footerStatus.message,
             messageColor: footerStatus.color
@@ -142,8 +143,8 @@ struct AddContactSheet: View {
           }
         }
       }
-      .onChange(of: previewPubkeyHex) { previous, _ in
-        if let existing = contactForPreview {
+      .onChange(of: key) { previous, _ in
+        if let existing = existingContact {
           alias = existing.localAlias ?? ""
         } else if previous != nil {
           alias = ""
@@ -155,7 +156,6 @@ struct AddContactSheet: View {
       }
       .onChange(of: npub) { _, _ in
         mutationFeedback.clear()
-        guard normalizedScannerErrorMessage.isEmpty == false else { return }
         scannerErrorMessage = nil
       }
       .onChange(of: alias) { _, _ in
@@ -175,55 +175,49 @@ struct AddContactSheet: View {
     return "only you see this alias."
   }
 
-  private var canSubmit: Bool {
-    guard let key = previewPubkeyHex, key != session.identityService.pubkeyHex else { return false }
-    return !isSubmitting
+  private func canSubmit(_ key: String?) -> Bool {
+    !isSubmitting && key != nil && key != session.identityService.pubkeyHex
   }
 
-  private var validationMessage: String? {
-    if normalizedScannerErrorMessage.isEmpty == false {
-      return normalizedScannerErrorMessage
-    }
-    if let key = previewPubkeyHex, key == session.identityService.pubkeyHex {
-      return "you can’t add yourself as a contact."
-    }
-    let trimmedNPub = npub.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmedNPub.isEmpty == false && previewPubkeyHex == nil {
+  private func validationMessage(for key: String?) -> String? {
+    if let scannerErrorMessage { return scannerErrorMessage }
+    if let key, key == session.identityService.pubkeyHex { return "you can’t add yourself as a contact." }
+    if key == nil, !npub.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       return "enter a valid public key."
     }
     return nil
   }
 
-  private var footerStatus: LinkstrSheetFooterStatus? {
+  private func footerStatus(for key: String?) -> LinkstrSheetFooterStatus? {
     mutationFeedback.footerStatus(
       isRunning: isSubmitting,
       progressMessage: "saving contact…",
-      validationMessage: validationMessage,
+      validationMessage: validationMessage(for: key),
       validationColor: LinkstrTheme.destructive.opacity(0.9)
     )
   }
 
-  private func confirmationMessage(for existingContact: ContactEntity?) -> String {
+  private func confirmationMessage(for key: String, existingContact: ContactEntity?) -> String {
     if let existingContact {
       let name = session.resolvedIdentity(for: existingContact).displayName
       return normalizedAliasPreview == nil
         ? "clear your private alias for \(name)?"
         : "save this private alias for \(name)?"
     }
-    return "add \(previewIdentity?.displayName ?? npub) to your contacts and public follow list?"
+    return "add \(preview(for: key, contact: nil).displayName) to your contacts and public follow list?"
   }
 
   private func confirmFollow() {
-    guard canSubmit, let key = previewPubkeyHex else { return }
+    guard let key = previewPubkeyHex, canSubmit(key) else { return }
     focusedField = nil
-    let existing = contactForPreview
+    let existing = contactForPreview(key)
     confirmation = Confirmation(
       id: key, alias: alias, existing: existing.map(ContactAliasSnapshot.init),
-      message: confirmationMessage(for: existing))
+      message: confirmationMessage(for: key, existingContact: existing))
   }
 
   private func submitFollow(_ confirmed: Confirmation) {
-    guard canSubmit else { return }
+    guard previewPubkeyHex == confirmed.id, canSubmit(confirmed.id) else { return }
     focusedField = nil
     mutationFeedback.clear()
     isSubmitting = true
@@ -244,11 +238,6 @@ struct AddContactSheet: View {
     }
   }
 
-  private var normalizedScannerErrorMessage: String {
-    guard let scannerErrorMessage else { return "" }
-    return scannerErrorMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-  }
-
   private var normalizedAliasPreview: String? {
     let trimmed = alias.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.isEmpty ? nil : trimmed
@@ -258,18 +247,15 @@ struct AddContactSheet: View {
     ContactKeyParser.publicKeyHex(from: npub)
   }
 
-  private var contactForPreview: ContactEntity? {
-    guard let owner = session.identityService.pubkeyHex, let target = previewPubkeyHex else { return nil }
+  private func contactForPreview(_ target: String?) -> ContactEntity? {
+    guard let owner = session.identityService.pubkeyHex, let target else { return nil }
     return try? session.contactStore.contact(ownerPubkey: owner, targetPubkey: target)
   }
 
-  private var previewIdentity: LinkstrResolvedIdentity? {
-    guard let previewPubkeyHex else { return nil }
-    let resolvedIdentity = session.resolvedIdentity(for: previewPubkeyHex, contacts: [])
+  private func preview(for key: String, contact: ContactEntity?) -> LinkstrResolvedIdentity {
+    let identity = contact.map { session.resolvedIdentity(for: $0) } ?? session.resolvedIdentity(for: key)
     return LinkstrResolvedIdentity(
-      localAlias: normalizedAliasPreview,
-      chosenName: resolvedIdentity.chosenName,
-      pubkeyHex: previewPubkeyHex
+      localAlias: normalizedAliasPreview, chosenName: identity.chosenName, pubkeyHex: key, npub: identity.npub
     )
   }
 }

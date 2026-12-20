@@ -1,8 +1,5 @@
 import SwiftUI
-
-#if canImport(UIKit)
-  import UIKit
-#endif
+import UIKit
 
 struct ShareMediaSaveView: View {
   @Environment(\.openURL) private var openURL
@@ -98,26 +95,24 @@ struct ShareMediaSaveView: View {
         onSaveToPhotos: { _ in status = .saving },
         onSaveToFiles: { fileExportItem = LocalFileExportItem(fileURL: $0, requestID: resolutionTaskID) }
       )
-      #if canImport(UIKit)
-        .sheet(item: $fileExportItem) { item in
-          LocalFileExportSheet(url: item.fileURL) { result in
-            guard deepLinkHandler.pendingMediaSaveDraft == draft, item.requestID == resolutionTaskID,
-              fileExportItem == nil || fileExportItem?.id == item.id
-            else { return }
-            fileExportItem = nil
-            switch result {
-            case .exported:
-              status = .saved("files")
-              triggerSuccessHaptic()
-              deepLinkHandler.clearMediaSaveDraft(matching: draft)
-            case .cancelled:
-              status = .ready
-            case .failed:
-              status = .failed("couldn’t save this video to files.")
-            }
+      .sheet(item: $fileExportItem) { item in
+        LocalFileExportSheet(url: item.fileURL) { result in
+          guard deepLinkHandler.pendingMediaSaveDraft == draft, item.requestID == resolutionTaskID,
+            fileExportItem == nil || fileExportItem?.id == item.id
+          else { return }
+          fileExportItem = nil
+          switch result {
+          case .exported:
+            status = .saved("files")
+            triggerSuccessHaptic()
+            deepLinkHandler.clearMediaSaveDraft(matching: draft)
+          case .cancelled:
+            status = .ready
+          case .failed:
+            status = .failed("couldn’t save this video to files.")
           }
         }
-      #endif
+      }
     }
     .preferredColorScheme(.dark)
     .task(id: resolutionTaskID) {
@@ -212,11 +207,9 @@ struct ShareMediaSaveView: View {
   }
 
   private func triggerSuccessHaptic() {
-    #if canImport(UIKit)
-      let haptic = UINotificationFeedbackGenerator()
-      haptic.prepare()
-      haptic.notificationOccurred(.success)
-    #endif
+    let haptic = UINotificationFeedbackGenerator()
+    haptic.prepare()
+    haptic.notificationOccurred(.success)
   }
 }
 

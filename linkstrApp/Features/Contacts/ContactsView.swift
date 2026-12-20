@@ -6,7 +6,6 @@ struct ContactsView: View {
   @EnvironmentObject private var session: AppSession
   @ObservedObject private var nostrService: NostrDMService
   let addContact: () -> Void
-  let ownerPubkey: String
   let openAddedYou: () -> Void
 
   @Query
@@ -22,7 +21,6 @@ struct ContactsView: View {
     addContact: @escaping () -> Void
   ) {
     self.nostrService = nostrService
-    self.ownerPubkey = ownerPubkey
     self.openAddedYou = openAddedYou
     self.addContact = addContact
     _contacts = Query(

@@ -189,7 +189,7 @@ final class NotificationNavigationTests: AppSessionTestCase {
     let host = try show(
       NavigationStack {
         SessionPostsView(
-          ownerPubkey: owner, sessionID: "session", startingWatchPostID: "post-3", opensInWatch: true
+          ownerPubkey: owner, sessionID: "session", startingWatchPostID: "post-3"
         )
       }
       .environmentObject(session)

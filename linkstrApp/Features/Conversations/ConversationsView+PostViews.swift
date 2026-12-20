@@ -85,11 +85,11 @@ extension SessionPostsView {
 
   private var contentState: SessionPostsContentState {
     let myPubkey = session.identityService.pubkeyHex
-    let contactIndex = contactsByPubkey
+    let contactIndex = contacts.byPubkey
     var identities: [String: LinkstrResolvedIdentity] = [:]
     func identity(for key: String) -> LinkstrResolvedIdentity {
       if let cached = identities[key] { return cached }
-      let identity = resolvedIdentity(for: key, contactsByPubkey: contactIndex)
+      let identity = session.resolvedIdentity(for: key, contacts: contactIndex)
       identities[key] = identity
       return identity
     }
@@ -191,16 +191,6 @@ extension SessionPostsView {
     }
 
     return summariesByPostID
-  }
-
-  func resolvedIdentity(
-    for pubkeyHex: String, contactsByPubkey: [String: ContactEntity]
-  ) -> LinkstrResolvedIdentity {
-    let normalizedPubkey = NostrValueNormalizer.normalizedPubkeyHex(pubkeyHex) ?? pubkeyHex
-    if normalizedPubkey != ownerPubkey, let contact = contactsByPubkey[normalizedPubkey] {
-      return session.resolvedIdentity(for: contact)
-    }
-    return session.resolvedIdentity(for: normalizedPubkey, contacts: [])
   }
 
 }

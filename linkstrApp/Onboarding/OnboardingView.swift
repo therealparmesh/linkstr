@@ -1,8 +1,5 @@
 import SwiftUI
-
-#if canImport(UIKit)
-  import UIKit
-#endif
+import UIKit
 
 struct OnboardingView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize

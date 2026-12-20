@@ -115,11 +115,10 @@ extension AppSessionContactAndRelayTests {
 
     await restoredSession.boot()
 
-    let restoredIdentity = restoredSession.resolvedIdentity(for: participantPubkey, contacts: [])
+    let restoredIdentity = restoredSession.resolvedIdentity(for: participantPubkey)
     XCTAssertEqual(restoredIdentity.displayName, LinkstrResolvedIdentity.shortenedNPub(restoredIdentity.npub))
     let contact = try XCTUnwrap(fetchContacts(in: container.mainContext).first)
     XCTAssertEqual(restoredSession.resolvedIdentity(for: contact).displayName, "Saved Contact Name")
-    XCTAssertEqual(restoredSession.searchableNames(for: contact), ["Saved Contact Name"])
     XCTAssertTrue(requests.isEmpty)
     restoredSession.requestRemoteProfilesIfNeeded(pubkeyHexes: [contact.targetPubkey])
     restoredSession.requestRemoteProfilesIfNeeded(pubkeyHexes: [contact.targetPubkey])

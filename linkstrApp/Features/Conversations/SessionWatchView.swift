@@ -80,12 +80,14 @@ extension SessionPostsView {
     let selectedPostID = activeWatchPostID ?? watchPostID ?? rootPosts.first?.rootID
     return Group {
       if post.rootID == selectedPostID {
+        let index = contacts.byPubkey
         PostDetailView(
           ownerPubkey: ownerPubkey,
           sessionID: sessionID,
           postID: post.rootID,
           sender: post.senderPubkey == ownerPubkey
-            ? "you" : resolvedIdentity(for: post.senderPubkey, contactsByPubkey: contactsByPubkey).displayName,
+            ? "you" : session.resolvedIdentity(for: post.senderPubkey, contacts: index).displayName,
+          contacts: index,
           back: browsePosts,
           canDelete: post.senderPubkey == ownerPubkey,
           watchInsets: insets,

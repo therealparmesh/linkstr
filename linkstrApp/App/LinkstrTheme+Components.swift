@@ -34,25 +34,10 @@ struct LinkstrSectionHeading: View {
 }
 
 struct LinkstrInsetSection<Content: View>: View {
-  let title: String?
+  var title: String?
   var accessory: String?
   var footer: String?
-  var contentSpacing: CGFloat = LinkstrTheme.buttonRowSpacing
   @ViewBuilder let content: Content
-
-  init(
-    title: String? = nil,
-    accessory: String? = nil,
-    footer: String? = nil,
-    contentSpacing: CGFloat = LinkstrTheme.buttonRowSpacing,
-    @ViewBuilder content: () -> Content
-  ) {
-    self.title = title
-    self.accessory = accessory
-    self.footer = footer
-    self.contentSpacing = contentSpacing
-    self.content = content()
-  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: LinkstrTheme.compactSpacing) {
@@ -60,7 +45,7 @@ struct LinkstrInsetSection<Content: View>: View {
         LinkstrSectionHeading(title: title, accessory: accessory)
       }
 
-      VStack(alignment: .leading, spacing: contentSpacing) {
+      VStack(alignment: .leading, spacing: LinkstrTheme.buttonRowSpacing) {
         content
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -256,15 +241,13 @@ struct LinkstrSheetMutationFeedback {
 }
 
 struct LinkstrReadOnlyBanner: View {
-  var message: String = "you're no longer a member. this session is read-only."
-
   var body: some View {
     HStack(alignment: .top, spacing: LinkstrTheme.buttonRowSpacing) {
       Image(systemName: "person.crop.circle.badge.xmark")
         .font(LinkstrTheme.font(.footnote, weight: .semibold))
         .foregroundStyle(LinkstrTheme.textSecondary)
 
-      Text(message)
+      Text("you're no longer a member. this session is read-only.")
         .font(LinkstrTheme.font(.caption))
         .foregroundStyle(LinkstrTheme.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
@@ -272,20 +255,7 @@ struct LinkstrReadOnlyBanner: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, LinkstrTheme.fieldHorizontalPadding)
     .padding(.vertical, LinkstrTheme.listRowVerticalPadding)
-    .background(
-      RoundedRectangle(
-        cornerRadius: LinkstrTheme.fieldCornerRadius,
-        style: .continuous
-      )
-      .fill(LinkstrTheme.panelMuted)
-    )
-    .overlay {
-      RoundedRectangle(
-        cornerRadius: LinkstrTheme.fieldCornerRadius,
-        style: .continuous
-      )
-      .stroke(LinkstrTheme.separator, lineWidth: 1)
-    }
+    .linkstrFieldChrome(fill: LinkstrTheme.panelMuted)
   }
 }
 
@@ -318,8 +288,8 @@ enum LinkstrAvatarStyleResolver {
 
 struct LinkstrContactAvatar: View {
   let name: String?
-  var size: CGFloat = 42
-  var seed: String?
+  let size: CGFloat
+  let seed: String
 
   var body: some View {
     Circle()
@@ -341,8 +311,6 @@ struct LinkstrContactAvatar: View {
 
   private var avatarColor: Color {
     let colors = [LinkstrTheme.accent, LinkstrTheme.accentPink, LinkstrTheme.textSecondary]
-    return colors[
-      LinkstrAvatarStyleResolver.colorIndex(
-        for: seed ?? name ?? "profile", paletteSize: colors.count)]
+    return colors[LinkstrAvatarStyleResolver.colorIndex(for: seed, paletteSize: colors.count)]
   }
 }
