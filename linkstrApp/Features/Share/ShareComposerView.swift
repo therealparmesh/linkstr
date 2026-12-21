@@ -18,7 +18,7 @@ struct ShareComposerView: View {
 
   @State private var sheet: DestinationSheet?
   @State private var link: String
-  @State private var note: String
+  @State private var note = ""
   @State private var selectedSessionID: String?
 
   init(draft: LinkstrDeepLinkCodec.ShareDraft, ownerPubkey: String) {
@@ -31,7 +31,6 @@ struct ShareComposerView: View {
     )
     _contacts = Query(filter: #Predicate<ContactEntity> { $0.ownerPubkey == ownerPubkey })
     _link = State(initialValue: draft.url)
-    _note = State(initialValue: draft.note ?? "")
     _sessions = Query(
       filter: #Predicate<SessionEntity> { session in
         session.ownerPubkey == ownerPubkey

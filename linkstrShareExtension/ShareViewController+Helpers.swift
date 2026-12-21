@@ -19,13 +19,13 @@ extension ShareViewController {
     DispatchQueue.main.asyncAfter(
       deadline: .now() + ShareViewControllerTimingDefaults.extractionTimeout, execute: timeout
     )
-    SharedLinkExtractor.extract(from: extensionContext?.inputItems ?? []) { [weak self] share in
+    SharedLinkExtractor.extract(from: extensionContext?.inputItems ?? []) { [weak self] url in
       DispatchQueue.main.async {
         guard let self, !self.isClosed else { return }
         self.extractionTimeout?.cancel()
         self.extractionTimeout = nil
-        if let share {
-          self.presentActions(for: share)
+        if let url {
+          self.presentActions(for: url)
         } else {
           self.presentUnavailable("share a web link from the original app and try again.")
         }
@@ -34,14 +34,14 @@ extension ShareViewController {
   }
 
   func openContainingApp(for action: ShareAction) {
-    guard !isOpening, !isClosed, let share = extractedShare else { return }
+    guard !isOpening, !isClosed, let url = sharedURL else { return }
 
     let deepLink: URL?
     switch action {
     case .shareLink:
-      deepLink = LinkstrDeepLinkCodec.makeShareAppDeepLink(url: share.url, note: share.note)
+      deepLink = LinkstrDeepLinkCodec.makeShareAppDeepLink(url: url)
     case .saveMedia:
-      deepLink = LinkstrDeepLinkCodec.makeMediaSaveAppDeepLink(url: share.url)
+      deepLink = LinkstrDeepLinkCodec.makeMediaSaveAppDeepLink(url: url)
     }
 
     guard let deepLink, let extensionContext else {
@@ -56,18 +56,18 @@ extension ShareViewController {
       DispatchQueue.main.async {
         guard let self, let extensionContext, !self.isClosed else { return }
         if didOpen {
-          self.finishOpening(success: true, share: share, context: extensionContext)
+          self.finishOpening(success: true, url: url, context: extensionContext)
         } else {
           self.openURLUsingResponderChain(deepLink) { [weak self, weak extensionContext] success in
             guard let extensionContext else { return }
-            self?.finishOpening(success: success, share: share, context: extensionContext)
+            self?.finishOpening(success: success, url: url, context: extensionContext)
           }
         }
       }
     }
   }
 
-  private func finishOpening(success: Bool, share: ExtractedShare, context: NSExtensionContext) {
+  private func finishOpening(success: Bool, url: String, context: NSExtensionContext) {
     guard !isClosed else { return }
     if success {
       DispatchQueue.main.asyncAfter(
@@ -79,7 +79,7 @@ extension ShareViewController {
       }
     } else {
       isOpening = false
-      presentActions(for: share, error: "try again, or copy the link from the original app and paste it in linkstr.")
+      presentActions(for: url, error: "try again, or copy the link from the original app and paste it in linkstr.")
     }
   }
 

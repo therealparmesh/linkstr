@@ -7,7 +7,7 @@ final class ShareViewController: UIViewController {
     case saveMedia
   }
 
-  var extractedShare: ExtractedShare?
+  var sharedURL: String?
   var isOpening = false
   var isClosed = false
   var extractionTimeout: DispatchWorkItem?
@@ -44,9 +44,9 @@ final class ShareViewController: UIViewController {
     host?.rootView = screen(.loading(message))
   }
 
-  func presentActions(for share: ExtractedShare, error: String? = nil) {
-    extractedShare = share
-    host?.rootView = screen(.ready(share, error: error))
+  func presentActions(for url: String, error: String? = nil) {
+    sharedURL = url
+    host?.rootView = screen(.ready(url, error: error))
   }
 
   func presentUnavailable(_ message: String) {
@@ -67,7 +67,7 @@ private struct ShareExtensionScreen: View {
 
   enum State {
     case loading(String)
-    case ready(ExtractedShare, error: String?)
+    case ready(String, error: String?)
     case unavailable(String)
   }
 
@@ -89,9 +89,9 @@ private struct ShareExtensionScreen: View {
                 .font(LinkstrTheme.font(.subheadline))
                 .foregroundStyle(LinkstrTheme.textSecondary)
             }
-          case .ready(let share, let error):
+          case .ready(let url, let error):
             if let error { statusCard(title: "couldn’t open linkstr", message: error) }
-            linkPreview(share.url)
+            linkPreview(url)
             VStack(spacing: 0) {
               actionRow(
                 "share a link", subtitle: "choose a session and add a note",

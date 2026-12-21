@@ -5,15 +5,9 @@ import UniformTypeIdentifiers
   @testable import linkstr
 #endif
 
-struct ExtractedShare {
-  let url: String
-  let note: String?
-}
-
 enum SharedLinkExtractor {
   private struct ProviderCandidate {
     let provider: NSItemProvider
-    let caption: String?
     let typeIdentifier: String
   }
 
@@ -25,10 +19,10 @@ enum SharedLinkExtractor {
 
   static func extract(
     from inputItems: [Any],
-    completion: @escaping (ExtractedShare?) -> Void
+    completion: @escaping (String?) -> Void
   ) {
     let extractionPlan = makeExtractionPlan(from: inputItems)
-    loadFirstShare(
+    loadFirstURL(
       from: extractionPlan.candidates,
       directTexts: extractionPlan.directTexts,
       at: 0,
@@ -46,15 +40,14 @@ enum SharedLinkExtractor {
       if let title = normalizedText(item.attributedTitle?.string) {
         directTexts.append(title)
       }
-      let caption = normalizedText(item.attributedContentText?.string)
-      if let contentText = caption {
+      if let contentText = normalizedText(item.attributedContentText?.string) {
         directTexts.insert(contentText, at: 0)
       }
 
       for provider in item.attachments ?? [] {
         for typeIdentifier in preferredTypeIdentifiers
         where provider.hasItemConformingToTypeIdentifier(typeIdentifier) {
-          candidates.append(ProviderCandidate(provider: provider, caption: caption, typeIdentifier: typeIdentifier))
+          candidates.append(ProviderCandidate(provider: provider, typeIdentifier: typeIdentifier))
         }
       }
     }
@@ -62,14 +55,14 @@ enum SharedLinkExtractor {
     return (candidates, directTexts)
   }
 
-  private static func loadFirstShare(
+  private static func loadFirstURL(
     from candidates: [ProviderCandidate],
     directTexts: [String],
     at index: Int,
-    completion: @escaping (ExtractedShare?) -> Void
+    completion: @escaping (String?) -> Void
   ) {
     guard index < candidates.count else {
-      completion(directTexts.lazy.compactMap(share(fromText:)).first)
+      completion(directTexts.lazy.compactMap(url(fromText:)).first)
       return
     }
 
@@ -78,16 +71,10 @@ enum SharedLinkExtractor {
       forTypeIdentifier: candidate.typeIdentifier, options: nil
     ) { item, _ in
       DispatchQueue.main.async {
-        if let item, let share = attachment(item, type: candidate.typeIdentifier) {
-          let caption = candidate.caption.flatMap { text -> String? in
-            if let embedded = Self.share(fromText: text) {
-              return embedded.url == share.url ? embedded.note : nil
-            }
-            return LinkstrDeepLinkCodec.normalizedNote(text)
-          }
-          completion(ExtractedShare(url: share.url, note: share.note ?? caption))
+        if let item, let url = attachmentURL(item, type: candidate.typeIdentifier) {
+          completion(url)
         } else {
-          loadFirstShare(
+          loadFirstURL(
             from: candidates,
             directTexts: directTexts,
             at: index + 1,
@@ -98,73 +85,64 @@ enum SharedLinkExtractor {
     }
   }
 
-  private static func attachment(_ item: Any, type: String) -> ExtractedShare? {
+  private static func attachmentURL(_ item: Any, type: String) -> String? {
     // A URL supplied by NSItemProvider can arrive as an encoded NSURL instead of text.
     if type == UTType.url.identifier, let data = item as? Data,
       let url = try? NSURL.object(withItemProviderData: data, typeIdentifier: type),
-      let share = share(from: url)
+      let normalized = urlString(from: url)
     {
-      return share
+      return normalized
     }
-    return share(from: item)
+    return urlString(from: item)
   }
 
-  private static func share(from item: Any) -> ExtractedShare? {
+  private static func urlString(from item: Any) -> String? {
     if let url = item as? URL {
-      guard let normalizedURL = LinkstrDeepLinkCodec.webURL(fromInput: url.absoluteString) else { return nil }
-      return ExtractedShare(url: normalizedURL, note: nil)
+      return LinkstrDeepLinkCodec.webURL(fromInput: url.absoluteString)
     }
 
     if let string = item as? String {
-      return share(fromText: string)
+      return url(fromText: string)
     }
 
     if let attributedString = item as? NSAttributedString {
-      return share(fromText: attributedString.string)
+      return url(fromText: attributedString.string)
     }
 
     if let data = item as? Data, let string = String(data: data, encoding: .utf8) {
-      return share(fromText: string)
+      return url(fromText: string)
     }
 
     if let dictionary = item as? NSDictionary {
-      return dictionary.allValues.lazy.compactMap(share(from:)).first
+      return dictionary.allValues.lazy.compactMap(urlString(from:)).first
     }
 
     if let array = item as? NSArray {
-      return array.lazy.compactMap(share(from:)).first
+      return array.lazy.compactMap(urlString(from:)).first
     }
 
     return nil
   }
 
-  private static func share(fromText text: String) -> ExtractedShare? {
+  private static func url(fromText text: String) -> String? {
     guard let normalized = normalizedText(text) else { return nil }
 
     if !normalized.contains(where: \.isWhitespace), let directURL = LinkstrDeepLinkCodec.webURL(fromInput: normalized) {
-      return ExtractedShare(url: directURL, note: nil)
+      return directURL
     }
 
     guard let detector = linkDetector else { return nil }
     let nsRange = NSRange(normalized.startIndex..<normalized.endIndex, in: normalized)
     for match in detector.matches(in: normalized, options: [], range: nsRange) {
-      guard let matchedURL = match.url else { continue }
-      guard let url = LinkstrDeepLinkCodec.webURL(fromInput: matchedURL.absoluteString) else {
+      guard let matchedURL = match.url,
+        let url = LinkstrDeepLinkCodec.webURL(fromInput: matchedURL.absoluteString)
+      else {
         continue
       }
-
-      let note = noteByRemoving(range: match.range, from: normalized)
-      return ExtractedShare(url: url, note: note)
+      return url
     }
 
     return nil
-  }
-
-  private static func noteByRemoving(range: NSRange, from text: String) -> String? {
-    guard let range = Range(range, in: text) else { return nil }
-    var note = text
-    note.removeSubrange(range)
-    return LinkstrDeepLinkCodec.normalizedNote(note)
   }
 
   private static func normalizedText(_ text: String?) -> String? {

@@ -3,10 +3,9 @@ import Foundation
 enum LinkstrDeepLinkCodec {
   struct ShareDraft: Identifiable, Equatable {
     let url: String
-    let note: String?
 
     var id: String {
-      "\(url.count):\(url)|\(note?.count ?? 0):\(note ?? "")"
+      url
     }
   }
 
@@ -25,23 +24,21 @@ enum LinkstrDeepLinkCodec {
   }
 
   private static let urlQueryKey = "url"
-  private static let noteQueryKey = "note"
   private static let appDeepLinkScheme = "linkstr"
   private static let appDeepLinkHost = "open"
   private static let shareDeepLinkHost = "share"
   private static let mediaSaveDeepLinkHost = "save"
-  private static let maximumNoteLength = 4_000
 
   static func makeAppDeepLink(url: String?) -> URL? {
-    makeDeepLink(host: appDeepLinkHost, url: url, note: nil)
+    makeDeepLink(host: appDeepLinkHost, url: url)
   }
 
-  static func makeShareAppDeepLink(url: String?, note: String? = nil) -> URL? {
-    makeDeepLink(host: shareDeepLinkHost, url: url, note: normalizedNote(note))
+  static func makeShareAppDeepLink(url: String?) -> URL? {
+    makeDeepLink(host: shareDeepLinkHost, url: url)
   }
 
   static func makeMediaSaveAppDeepLink(url: String?) -> URL? {
-    makeDeepLink(host: mediaSaveDeepLinkHost, url: url, note: nil)
+    makeDeepLink(host: mediaSaveDeepLinkHost, url: url)
   }
 
   static func webURL(fromInput input: String) -> String? {
@@ -80,10 +77,7 @@ enum LinkstrDeepLinkCodec {
     case appDeepLinkHost:
       return .openURL(webURL)
     case shareDeepLinkHost:
-      let note = normalizedNote(
-        components.queryItems?.first(where: { $0.name == noteQueryKey })?.value
-      )
-      return .share(ShareDraft(url: webURL.absoluteString, note: note))
+      return .share(ShareDraft(url: webURL.absoluteString))
     case mediaSaveDeepLinkHost:
       return .mediaSave(MediaSaveDraft(url: webURL.absoluteString))
     default:
@@ -91,7 +85,7 @@ enum LinkstrDeepLinkCodec {
     }
   }
 
-  private static func makeDeepLink(host: String, url: String?, note: String?) -> URL? {
+  private static func makeDeepLink(host: String, url: String?) -> URL? {
     guard let url, let normalizedURL = LinkstrURLValidator.normalizedWebURL(from: url) else {
       return nil
     }
@@ -99,22 +93,9 @@ enum LinkstrDeepLinkCodec {
     var components = URLComponents()
     components.scheme = appDeepLinkScheme
     components.host = host
-
-    var queryItems = [
+    components.queryItems = [
       URLQueryItem(name: urlQueryKey, value: normalizedURL)
     ]
-
-    if let note {
-      queryItems.append(URLQueryItem(name: noteQueryKey, value: note))
-    }
-
-    components.queryItems = queryItems
     return components.url
-  }
-
-  static func normalizedNote(_ note: String?) -> String? {
-    let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    guard !trimmed.isEmpty else { return nil }
-    return String(trimmed.prefix(maximumNoteLength))
   }
 }

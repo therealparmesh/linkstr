@@ -5,37 +5,36 @@ import XCTest
 
 final class DeepLinkCodecTests: XCTestCase {
   @MainActor
-  func testURLProviderKeepsOnlyItsOwnCaption() async throws {
-    let item = NSExtensionItem()
-    item.attributedTitle = NSAttributedString(string: "automatic page title")
+  func testSharedLinkExtractorExtractsURLFromAttachmentsAndText() async throws {
+    let urlItem = NSExtensionItem()
+    urlItem.attributedTitle = NSAttributedString(string: "automatic page title")
+    urlItem.attributedContentText = NSAttributedString(string: "watch this")
     let url = try XCTUnwrap(NSURL(string: "https://example.com/demo"))
-    item.attachments = [NSItemProvider(object: url)]
-    let other = NSExtensionItem()
-    other.attributedContentText = NSAttributedString(string: "unrelated note")
-    func extract() async -> ExtractedShare? {
+    urlItem.attachments = [NSItemProvider(object: url)]
+
+    let textItem = NSExtensionItem()
+    textItem.attributedContentText = NSAttributedString(string: "watch https://example.com/from-text now")
+
+    func extract(_ items: [Any]) async -> String? {
       await withCheckedContinuation { continuation in
-        SharedLinkExtractor.extract(from: [item, other]) { continuation.resume(returning: $0) }
+        SharedLinkExtractor.extract(from: items) { continuation.resume(returning: $0) }
       }
     }
-    let bare = await extract()
-    XCTAssertEqual(bare?.url, "https://example.com/demo")
-    XCTAssertNil(bare?.note)
-    item.attributedContentText = NSAttributedString(string: "watch this")
-    let captioned = await extract()
-    XCTAssertEqual(captioned?.note, "watch this")
-    item.attributedContentText = NSAttributedString(string: "watch https://example.com/demo")
-    let combined = await extract()
-    XCTAssertEqual(combined?.note, "watch")
+
+    let fromAttachment = await extract([urlItem])
+    XCTAssertEqual(fromAttachment, "https://example.com/demo")
+    let fromText = await extract([textItem])
+    XCTAssertEqual(fromText, "https://example.com/from-text")
   }
 
   @MainActor
   func testDelayedDraftCompletionPreservesAReplacementRequest() throws {
     let handler = DeepLinkHandler()
-    let originalShare = LinkstrDeepLinkCodec.ShareDraft(url: "https://example.com/first", note: nil)
+    let originalShare = LinkstrDeepLinkCodec.ShareDraft(url: "https://example.com/first")
     handler.pendingShareDraft = originalShare
     let finishOriginalShare = { handler.clearShareDraft(matching: originalShare) }
     let latestShare = try XCTUnwrap(
-      LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/latest", note: "new note"))
+      LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/latest"))
     XCTAssertTrue(handler.handle(url: latestShare))
     let replacementShare = try XCTUnwrap(handler.pendingShareDraft)
     finishOriginalShare()
@@ -140,47 +139,22 @@ final class DeepLinkCodecTests: XCTestCase {
     }
   }
 
-  func testShareDeepLinkRoundtripWithOptionalNote() throws {
+  func testShareDeepLinkRoundtrip() throws {
     let deepLink = try XCTUnwrap(
-      LinkstrDeepLinkCodec.makeShareAppDeepLink(
-        url: "example.com/watch",
-        note: "  worth saving & tagging? yes  "
-      )
+      LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "example.com/watch")
     )
 
     XCTAssertEqual(
       LinkstrDeepLinkCodec.parseRoute(fromAppDeepLink: deepLink),
-      .share(.init(url: "https://example.com/watch", note: "worth saving & tagging? yes"))
+      .share(.init(url: "https://example.com/watch"))
+    )
+    XCTAssertEqual(
+      LinkstrDeepLinkCodec.parseRoute(
+        fromAppDeepLink: URL(string: "linkstr://share?url=https%3A%2F%2Fexample.com%2Fwatch&note=ignored")!
+      ),
+      .share(.init(url: "https://example.com/watch"))
     )
     XCTAssertNil(LinkstrDeepLinkCodec.webURL(fromInput: deepLink.absoluteString))
-  }
-
-  func testShareDeepLinkOmitsBlankNote() throws {
-    let deepLink = try XCTUnwrap(
-      LinkstrDeepLinkCodec.makeShareAppDeepLink(
-        url: "https://example.com/watch",
-        note: " \n\t "
-      )
-    )
-
-    XCTAssertEqual(
-      LinkstrDeepLinkCodec.parseRoute(fromAppDeepLink: deepLink),
-      .share(.init(url: "https://example.com/watch", note: nil))
-    )
-  }
-
-  func testShareDeepLinkLimitsNoteLength() throws {
-    let deepLink = try XCTUnwrap(
-      LinkstrDeepLinkCodec.makeShareAppDeepLink(
-        url: "https://example.com/watch",
-        note: String(repeating: "a", count: 4_005)
-      )
-    )
-
-    XCTAssertEqual(
-      LinkstrDeepLinkCodec.parseRoute(fromAppDeepLink: deepLink),
-      .share(.init(url: "https://example.com/watch", note: String(repeating: "a", count: 4_000)))
-    )
   }
 
   func testMediaSaveDeepLinkRoundtrip() throws {

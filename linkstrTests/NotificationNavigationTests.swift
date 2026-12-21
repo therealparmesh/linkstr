@@ -125,7 +125,7 @@ final class NotificationNavigationTests: AppSessionTestCase {
     deepLinks: DeepLinkHandler, notifications: PushNotificationService, host: UIViewController
   ) async {
     let present: [() -> Void] = [
-      { deepLinks.pendingShareDraft = .init(url: "https://example.com/shared", note: "unsent note") },
+      { deepLinks.pendingShareDraft = .init(url: "https://example.com/shared") },
       // Exercise the save recovery screen without depending on a remote download.
       { deepLinks.pendingMediaSaveDraft = .init(url: "invalid") },
       { _ = deepLinks.handle(url: URL(string: "linkstr://open?url=https%3A%2F%2Fexample.invalid")!) }
