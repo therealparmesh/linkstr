@@ -1,6 +1,6 @@
 # linkstr
 
-_Last updated: December 20, 2026_
+_Last updated: December 21, 2026_
 
 linkstr is an iOS app for private link sharing on [Nostr](https://nostr.com). You create private sessions, share links with people you trust, react with emojis, and play supported video directly inside the app when a provider allows it.
 
@@ -449,7 +449,7 @@ See [contact synchronization](docs/CONTACTS.md) for persistence and relay behavi
 ### Deep links
 
 - Shared-link detail format: `linkstr://open?url=…`
-- Share composer format: `linkstr://share?url=…&note=…`
+- Share composer format: `linkstr://share?url=…`
 - Media save format: `linkstr://save?url=…`
 - Valid deep links open a full-screen shared-link detail, share composer, or media-save surface.
 - Post detail can share the current post as a deep link through the native iOS share sheet. Opening the sheet pauses playback; dismissing it resumes a video that was playing. Background session media also pauses while a shared-link, share-composer, or media-save screen is open.
@@ -457,7 +457,7 @@ See [contact synchronization](docs/CONTACTS.md) for persistence and relay behavi
 - If the source app has not supplied its link after 15 seconds, the extension replaces the loading indicator with recovery guidance. A later link still restores the share actions; closing the extension ignores later results.
 - The share extension waits for iOS to confirm that linkstr opened. If opening fails, the link and actions stay available so you can retry or close the extension.
 - Sharing a linkstr post link back into the app or pasting it into either composer uses the original web URL, including its query and fragment. Invalid or nested deep links are rejected.
-- **share a link** opens a draft with the link and any surrounding text or caption supplied on the same share item. One eligible session is selected automatically. Use the searchable picker to select or create a session. If there are no eligible sessions, create one directly from the draft. Sharing requires confirmation.
+- **share a link** opens a draft with the link and an empty note field. One eligible session is selected automatically. Use the searchable picker to select or create a session. If there are no eligible sessions, create one directly from the draft. Sharing requires confirmation.
 - If another link opens while a share is sending, the original send can finish without dismissing the newer composer or changing its navigation.
 - **save video** opens linkstr to cache supported video and offer Photos or Files as the destination. It checks the downloaded copy before export and retries once if that copy is unreadable. If no web link can be found, the extension explains what to share instead.
 - Shared deep links carry only the normalized web URL; title, thumbnail, and provider-specific preview text are fetched when the recipient opens the link.
