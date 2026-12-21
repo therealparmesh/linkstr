@@ -69,7 +69,14 @@ enum LinkstrPostPreview {
   }
 
   static func showsThumbnail(for post: SessionMessageEntity) -> Bool {
-    post.thumbnailURL != nil || kind(for: post.url)?.thumbnailIcon != nil
+    post.thumbnailURL != nil || expectsThumbnail(for: post.url)
+  }
+
+  static func expectsThumbnail(for urlString: String?) -> Bool {
+    guard let url = webURL(for: urlString) else { return false }
+    let provider = URLClassifier.classify(url)
+    guard let kind = kind(for: url, provider: provider) else { return false }
+    return kind.thumbnailIcon != nil || provider == .tiktok || provider == .instagram
   }
 
   static func kind(for urlString: String?) -> Kind? {

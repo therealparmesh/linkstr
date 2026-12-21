@@ -111,6 +111,12 @@ final class AppSessionPresentationTests: XCTestCase {
     XCTAssertEqual(LinkstrPostPreview.displayTitle("Scout · Stella", for: tiktok), "Scout · Stella")
     XCTAssertNil(LinkstrPostPreview.displayTitle("Example.org", for: "https://example.org"))
     XCTAssertEqual(LinkstrPostPreview.displayTitle("Example Domain", for: "https://example.org"), "Example Domain")
+    for url in ["https://vm.tiktok.com/ZM8abcdef/", "https://www.instagram.com/p/C1234567890/"] {
+      XCTAssertTrue(LinkstrPostPreview.expectsThumbnail(for: url), url)
+    }
+    for url in ["https://www.tiktok.com/@muse", "https://x.com/jack/status/20", "https://example.org"] {
+      XCTAssertFalse(LinkstrPostPreview.expectsThumbnail(for: url), url)
+    }
   }
 
   @MainActor
