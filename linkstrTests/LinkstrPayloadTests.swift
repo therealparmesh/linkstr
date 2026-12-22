@@ -83,6 +83,7 @@ final class LinkstrPayloadTests: XCTestCase {
     XCTAssertNil(LinkstrURLValidator.normalizedWebURL(from: "maya@example.org"))
     XCTAssertNil(LinkstrURLValidator.normalizedWebURL(from: "https://user:password@example.org"))
     XCTAssertNil(LinkstrURLValidator.normalizedWebURL(from: "example.org:99999"))
+    XCTAssertNil(LinkstrURLValidator.normalizedWebURL(from: "https://example.org:99999999999999999999"))
     XCTAssertEqual(
       LinkstrURLValidator.normalizedWebURL(from: "example.org:8443/watch?url=https://t.me/channel/1"),
       "https://example.org:8443/watch?url=https://t.me/channel/1"

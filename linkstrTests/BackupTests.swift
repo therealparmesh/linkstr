@@ -224,6 +224,35 @@ extension BackupTests {
       XCTFail("directory was accepted as a backup")
     } catch { XCTAssertEqual(error as? BackupError, .invalidFile) }
   }
+
+  func testBackupExportAndRestoreIgnoreLegacyNonRootMessages() async throws {
+    let (session, container) = try makeSession()
+    try session.identityService.createNewIdentity()
+    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    _ = try insertSessionFixture(
+      in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner,
+      memberPubkeys: [owner], sessionID: "session"
+    )
+    let root = try makeMessage(
+      eventID: "root-post", conversationID: "session", senderPubkey: owner, ownerPubkey: owner
+    )
+    let legacyReply = try SessionMessageEntity(
+      eventID: "legacy-reply", ownerPubkey: owner, conversationID: "session", rootID: "root-post",
+      kind: .root, senderPubkey: owner, url: nil, note: "old reply", timestamp: .now, linkType: .generic
+    )
+    legacyReply.kindRaw = "reply"
+    container.mainContext.insert(root)
+    container.mainContext.insert(legacyReply)
+    try container.mainContext.save()
+
+    let data = try await session.prepareBackup()
+    let worker = BackupWorker()
+    let exported = try await worker.decode(data)
+    XCTAssertEqual(exported.posts.map(\.id), ["root-post"])
+
+    _ = try await worker.restore(exported, in: container)
+    XCTAssertEqual(try fetchMessages(in: container.mainContext).map(\.eventID), ["root-post"])
+  }
 }
 
 extension BackupTests {

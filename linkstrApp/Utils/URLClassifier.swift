@@ -194,9 +194,12 @@ enum URLClassifier {
       SocialURLHeuristics.hostMatches(sourceURL, domain: "youtube-nocookie.com")
       ? "www.youtube-nocookie.com"
       : "www.youtube.com"
-    var components = URLComponents(string: "https://\(embedHost)/embed/\(id)")
-    components?.queryItems = embedQueryItems
-    return components?.url ?? sourceURL
+    var components = URLComponents()
+    components.scheme = "https"
+    components.host = embedHost
+    components.path = "/embed/\(id)"
+    components.queryItems = embedQueryItems
+    return components.url
   }
 
   private static func canonicalFacebookWebURL(_ sourceURL: URL) -> URL {
@@ -242,7 +245,8 @@ extension URLClassifier {
   }
 
   static func isTikTokPlayerURL(_ url: URL) -> Bool {
-    url.scheme == "https" && url.host == "www.tiktok.com" && isDedicatedEmbedURL(url)
+    url.scheme?.lowercased() == "https" && url.host?.lowercased() == "www.tiktok.com"
+      && isDedicatedEmbedURL(url)
   }
 
   static func isDedicatedEmbedURL(_ url: URL) -> Bool {

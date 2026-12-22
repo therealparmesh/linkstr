@@ -17,7 +17,9 @@ extension SocialURLHeuristics {
     let rawID: String?
     if hostMatches(host, domain: "youtu.be") {
       rawID = parts.first
-    } else if parts.first?.lowercased() == "embed", parts.count == 1 || parts[1] == "videoseries" {
+    } else if parts.first?.lowercased() == "embed",
+      parts.count == 1 || parts[1].lowercased() == "videoseries"
+    {
       let items = URLComponents(url: sourceURL, resolvingAgainstBaseURL: false)?.queryItems
       let type = items?.first(where: { $0.name == "listType" })?.value
       guard parts.count > 1 || type == nil || type == "playlist",
@@ -37,7 +39,9 @@ extension SocialURLHeuristics {
       rawID = nil
     }
 
-    guard let id = rawID?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
+    guard let id = rawID?.trimmingCharacters(in: .whitespacesAndNewlines),
+      id.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil
+    else {
       return nil
     }
     return .video(id)

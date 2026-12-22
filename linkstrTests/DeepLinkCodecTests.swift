@@ -15,6 +15,13 @@ final class DeepLinkCodecTests: XCTestCase {
     let textItem = NSExtensionItem()
     textItem.attributedContentText = NSAttributedString(string: "watch https://example.com/from-text now")
 
+    let prioritizedItem = NSExtensionItem()
+    let primaryURL = try XCTUnwrap(NSURL(string: "https://example.com/primary"))
+    prioritizedItem.attachments = [
+      NSItemProvider(object: "caption mentioning https://example.com/caption" as NSString),
+      NSItemProvider(object: primaryURL)
+    ]
+
     func extract(_ items: [Any]) async -> String? {
       await withCheckedContinuation { continuation in
         SharedLinkExtractor.extract(from: items) { continuation.resume(returning: $0) }
@@ -25,6 +32,8 @@ final class DeepLinkCodecTests: XCTestCase {
     XCTAssertEqual(fromAttachment, "https://example.com/demo")
     let fromText = await extract([textItem])
     XCTAssertEqual(fromText, "https://example.com/from-text")
+    let prioritized = await extract([prioritizedItem])
+    XCTAssertEqual(prioritized, "https://example.com/primary")
   }
 
   @MainActor

@@ -5,11 +5,17 @@ import XCTest
 
 final class EmbeddedWebLifetimeTests: XCTestCase {
   func testWebViewSendsProjectReferrerOnlyToTheTikTokPlayer() throws {
-    let player = try XCTUnwrap(URL(string: "https://www.tiktok.com/player/v1/123456789"))
-    XCTAssertEqual(
-      WebNavigationGuard.webViewRequest(for: player).value(forHTTPHeaderField: "Referer"),
-      "https://github.com/therealparmesh/linkstr"
-    )
+    for raw in [
+      "https://www.tiktok.com/player/v1/123456789",
+      "HTTPS://WWW.TIKTOK.COM/player/v1/123456789"
+    ] {
+      let player = try XCTUnwrap(URL(string: raw))
+      XCTAssertEqual(
+        WebNavigationGuard.webViewRequest(for: player).value(forHTTPHeaderField: "Referer"),
+        "https://github.com/therealparmesh/linkstr",
+        raw
+      )
+    }
     for raw in [
       "https://www.tiktok.com/@example/video/123456789", "https://www.tiktok.com.example.org/player/v1/123456789",
       "https://www.youtube.com/embed/abc123", "https://www.instagram.com/reel/abc123/"
@@ -30,9 +36,15 @@ final class EmbeddedWebLifetimeTests: XCTestCase {
     let widget = try XCTUnwrap(URL(string: "https://platform.twitter.com/embed/Tweet.html"))
     XCTAssertTrue(embed.allowsNavigation(to: widget, isMainFrame: false))
     XCTAssertFalse(embed.allowsNavigation(to: widget, isMainFrame: true))
+    XCTAssertNil(
+      WebNavigationGuard.securePageURL(
+        try XCTUnwrap(URL(string: "https://www.facebook.com:99999999999999999999/"))
+      )
+    )
     for raw in [
       "http://m.facebook.com/", "https://facebook.com.example.org/", "https://user@facebook.com/",
-      "https://www.facebook.com:8443/", "data:text/html,other", "file:///private/example", "linkstr://post"
+      "https://www.facebook.com:8443/", "https://www.facebook.com:99999999999999999999/",
+      "data:text/html,other", "file:///private/example", "linkstr://post"
     ] {
       XCTAssertFalse(embed.allowsNavigation(to: try XCTUnwrap(URL(string: raw)), isMainFrame: true), raw)
     }

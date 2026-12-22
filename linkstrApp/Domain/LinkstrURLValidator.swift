@@ -15,7 +15,7 @@ enum LinkstrURLValidator {
       let scheme = components.scheme?.lowercased(),
       scheme == "http" || scheme == "https",
       allowLegacyCredentials || (components.user == nil && components.password == nil),
-      components.port.map({ (1...65535).contains($0) }) ?? true,
+      components.rangeOfPort == nil || (1...65535).contains(components.port ?? 0),
       let canonicalURL = components.url,
       let canonicalHost = canonicalURL.host?.lowercased(),
       isCredibleWebHost(canonicalHost)
@@ -46,7 +46,7 @@ enum LinkstrURLValidator {
 
     if let colonIndex = authorityLikeSegment.firstIndex(of: ":") {
       let prefix = String(authorityLikeSegment[..<colonIndex]).lowercased()
-      if prefix == "localhost" || prefix.contains(".") || isIPv4Literal(prefix) {
+      if prefix == "localhost" || prefix.contains(".") {
         return "https://\(value)"
       }
       return value

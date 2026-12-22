@@ -316,7 +316,10 @@ extension URLClassifierTests {
       audio.absoluteString, "https://www.facebook.com/some.page/videos/?ref=page",
       "https://www.youtube.com/embed/videoseries?list=",
       "https://www.youtube.com/embed?listType=playlist&list=",
-      "https://www.youtube.com/embed?listType=user_uploads&list=channel"
+      "https://www.youtube.com/embed?listType=user_uploads&list=channel",
+      "https://www.youtube.com/watch?v=abc%3Ffoo%3Dbar",
+      "https://www.youtube.com/watch?v=../other",
+      "https://www.youtube.com/watch?v=abc%20def"
     ] {
       XCTAssertEqual(URLClassifier.mediaStrategy(for: link), .link, link)
       XCTAssertNil(LinkstrPostPreview.kind(for: link), link)
@@ -326,7 +329,11 @@ extension URLClassifierTests {
   func testYouTubePlaylistEmbedPreservesListAndPrivacyHost() throws {
     let base = "https://www.youtube-nocookie.com/embed"
     let expected = try XCTUnwrap(URL(string: "\(base)/videoseries?playsinline=1&rel=0&list=PLabc_X-2&start=79"))
-    for path in ["/videoseries?list=PLabc_X-2&start=79", "?listType=playlist&list=PLabc_X-2#t=1m19s"] {
+    for path in [
+      "/videoseries?list=PLabc_X-2&start=79",
+      "/VideoSeries?list=PLabc_X-2&start=79",
+      "?listType=playlist&list=PLabc_X-2#t=1m19s"
+    ] {
       XCTAssertEqual(URLClassifier.mediaStrategy(for: base + path), .embedOnly(embedURL: expected))
       XCTAssertEqual(LinkstrPostPreview.source(for: base + path), "youtube playlist")
     }

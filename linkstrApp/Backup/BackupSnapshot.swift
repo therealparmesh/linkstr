@@ -39,10 +39,11 @@ struct BackupSnapshot: Sendable {
         createdAt: $0.createdAt, updatedAt: $0.updatedAt, archived: $0.isArchived,
         membershipDate: $0.membershipStateUpdatedAt, membershipID: $0.membershipStateEventID)
     }
+    let rootKindRaw = SessionMessageKind.root.rawValue
     backup.posts = try context.fetch(
       FetchDescriptor<SessionMessageEntity>(
         predicate: #Predicate {
-          $0.ownerPubkey == owner
+          $0.ownerPubkey == owner && $0.kindRaw == rootKindRaw
         })
     ).map {
       .init(

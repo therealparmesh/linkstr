@@ -33,7 +33,7 @@ enum SharedLinkExtractor {
   private static func makeExtractionPlan(
     from inputItems: [Any]
   ) -> (candidates: [ProviderCandidate], directTexts: [String]) {
-    var candidates: [ProviderCandidate] = []
+    var attachments: [NSItemProvider] = []
     var directTexts: [String] = []
 
     for case let item as NSExtensionItem in inputItems {
@@ -43,12 +43,18 @@ enum SharedLinkExtractor {
       if let contentText = normalizedText(item.attributedContentText?.string) {
         directTexts.insert(contentText, at: 0)
       }
+      attachments.append(contentsOf: item.attachments ?? [])
+    }
 
-      for provider in item.attachments ?? [] {
-        for typeIdentifier in preferredTypeIdentifiers
-        where provider.hasItemConformingToTypeIdentifier(typeIdentifier) {
-          candidates.append(ProviderCandidate(provider: provider, typeIdentifier: typeIdentifier))
+    var candidates: [ProviderCandidate] = []
+    for typeIdentifier in preferredTypeIdentifiers {
+      for provider in attachments where provider.hasItemConformingToTypeIdentifier(typeIdentifier) {
+        if typeIdentifier == UTType.text.identifier,
+          provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+        {
+          continue
         }
+        candidates.append(ProviderCandidate(provider: provider, typeIdentifier: typeIdentifier))
       }
     }
 

@@ -11,8 +11,8 @@ enum WebNavigationGuard {
 
   // Older shared links may still use HTTP. Upgrade the initial request, never a redirect.
   static func securePageURL(_ url: URL) -> URL? {
-    if isHTTPS(url) { return url.port == nil || url.port == 443 ? url : nil }
-    guard url.scheme?.lowercased() == "http", url.port == nil || url.port == 80,
+    if isHTTPS(url) { return hasAllowedPort(url, defaultPort: 443) ? url : nil }
+    guard url.scheme?.lowercased() == "http", hasAllowedPort(url, defaultPort: 80),
       var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
     else { return nil }
     components.scheme = "https"
@@ -25,6 +25,11 @@ enum WebNavigationGuard {
       && url.user == nil && url.password == nil
   }
 
+  private static func hasAllowedPort(_ url: URL, defaultPort: Int) -> Bool {
+    guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+    return components.rangeOfPort == nil || components.port == defaultPort
+  }
+
   static func allowsSubframe(_ url: URL) -> Bool {
     // Official widgets create cross-origin frames and local media documents.
     isHTTPS(url) || url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc"
@@ -32,7 +37,7 @@ enum WebNavigationGuard {
   }
 
   static func allowsPage(_ url: URL, from source: URL) -> Bool {
-    guard isHTTPS(url), url.port == nil || url.port == 443 else { return false }
+    guard isHTTPS(url), hasAllowedPort(url, defaultPort: 443) else { return false }
     if url.host?.lowercased() == source.host?.lowercased() { return true }
     switch URLClassifier.classify(source) {
     case .generic, .telegram: return false
@@ -43,7 +48,7 @@ enum WebNavigationGuard {
     }
   }
 
-  // The visible player can show login pages. Discovery must stay on the requested post.
+  // The visible player can show login pages. Instagram discovery must stay on the requested post.
   static func allowsDiscoveryPage(_ url: URL, from source: URL) -> Bool {
     guard allowsPage(url, from: source) else { return false }
     guard SocialURLHeuristics.isInstagramHost(source),
