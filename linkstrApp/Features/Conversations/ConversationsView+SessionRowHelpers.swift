@@ -139,7 +139,10 @@ extension SessionManagementSheet {
   private func managementContactRow(_ contact: ContactEntity, isLast: Bool) -> some View {
     let identity = session.resolvedIdentity(for: contact)
     Button {
-      pendingMemberChange = ContactPresentation(pubkey: contact.targetPubkey, identity: identity, contact: contact)
+      pendingMemberChange = PendingMemberChange(
+        member: ContactPresentation(pubkey: contact.targetPubkey, identity: identity, contact: contact),
+        isRemoving: false
+      )
     } label: {
       HStack(spacing: LinkstrTheme.rowSpacing) {
         LinkstrContactAvatar(name: identity.avatarName, size: LinkstrTheme.memberAvatarSize, seed: identity.npub)

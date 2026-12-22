@@ -160,7 +160,7 @@ private struct SystemPlayerPresentation: UIViewControllerRepresentable {
   }
 
   static func dismantleUIViewController(_ controller: SystemPlayerPresenter, coordinator: ()) {
-    controller.dismissPlayer(animated: false)
+    controller.teardown()
   }
 }
 
@@ -181,10 +181,26 @@ private final class SystemPlayerPresenter: UIViewController, AVPlayerViewControl
     }
   }
 
+  func teardown() {
+    let wasPresenting = playerController != nil || wantsPresentation
+    let notifyDismiss = wasPresenting ? onDismiss : nil
+    if wasPresenting {
+      player?.pause()
+    }
+    dismissPlayer(animated: false)
+    wantsPresentation = false
+    player = nil
+    onDismiss = nil
+    if let notifyDismiss {
+      DispatchQueue.main.async(execute: notifyDismiss)
+    }
+  }
+
   func dismissPlayer(animated: Bool) {
     guard let playerController else { return }
     wantsPresentation = false
     self.playerController = nil
+    playerController.player = nil
     // Dismantling an idle child must not dismiss the containing SwiftUI presentation.
     playerController.dismiss(animated: animated)
   }

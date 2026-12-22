@@ -13,7 +13,7 @@ extension SocialVideoExtractionService {
       budget: budget
     )
     if summary.hasVideo == false {
-      return .noVideo
+      return summary.isComplete && summary.hasResolvedStatus ? .noVideo : nil
     }
     return resolvePlayableMedia(
       from: summary.candidateURLs,
@@ -28,8 +28,17 @@ struct TwitterStatusMediaSummary: Equatable {
   let candidateURLs: [URL]
   let hasVideo: Bool
   let preview: TwitterStatusPreview?
+  var isComplete: Bool = true
 
   static let empty = TwitterStatusMediaSummary(candidateURLs: [], hasVideo: false, preview: nil)
+
+  var hasResolvedStatus: Bool {
+    hasVideo || preview != nil
+  }
+
+  var isCacheable: Bool {
+    isComplete && hasResolvedStatus
+  }
 
   // Different responses for the same status can supply the video, caption and thumbnail separately.
   @Sendable static func combining(_ first: Self, _ last: Self) -> Self {
@@ -43,7 +52,8 @@ struct TwitterStatusMediaSummary: Equatable {
     return Self(
       candidateURLs: last.candidateURLs.isEmpty ? first.candidateURLs : last.candidateURLs,
       hasVideo: first.hasVideo || last.hasVideo,
-      preview: preview)
+      preview: preview,
+      isComplete: first.isComplete || last.isComplete)
   }
 }
 
@@ -62,7 +72,7 @@ actor TwitterStatusResolutionService {
   static let shared = TwitterStatusResolutionService()
 
   private let summaries = AsyncRequestCache<String, TwitterStatusMediaSummary>(
-    maximumCachedValueCount: CacheLimits.maximumEntryCount, shouldCache: { $0.hasVideo || $0.preview != nil }
+    maximumCachedValueCount: CacheLimits.maximumEntryCount, shouldCache: { $0.isCacheable }
   )
   private let embeds = AsyncRequestCache<String, Bool>(
     maximumCachedValueCount: CacheLimits.maximumEntryCount, shouldCache: { $0 }
@@ -118,8 +128,13 @@ actor TwitterStatusResolutionService {
 
     var fallback = TwitterStatusMediaSummary.empty
     for rawEndpoint in endpoints {
-      guard !Task.isCancelled, budget?.permitsAttempt ?? true else {
+      guard !Task.isCancelled else {
         return .empty
+      }
+      guard budget?.permitsAttempt ?? true else {
+        var partial = fallback
+        partial.isComplete = false
+        return partial
       }
       guard let endpoint = URL(string: rawEndpoint) else { continue }
       if let json = await fetchJSON(from: endpoint) {

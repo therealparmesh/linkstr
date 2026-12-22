@@ -17,10 +17,17 @@ struct SessionManagementSheet: View {
 
   let sessionEntity: SessionEntity
 
+  struct PendingMemberChange: Identifiable {
+    let member: ContactPresentation
+    let isRemoving: Bool
+
+    var id: String { member.id }
+  }
+
   @State var draft = SessionEditDraft()
   @State var query = ""
   @State var pendingContactAddition: ContactPresentation?
-  @State var pendingMemberChange: ContactPresentation?
+  @State var pendingMemberChange: PendingMemberChange?
   @State var isSaving = false
   @State var isDeletingSession = false
   @State var isPresentingDeleteConfirmation = false
@@ -115,7 +122,7 @@ struct SessionManagementSheet: View {
                           icon: "person.badge.minus",
                           foreground: LinkstrTheme.destructive
                         ) {
-                          pendingMemberChange = member
+                          pendingMemberChange = PendingMemberChange(member: member, isRemoving: true)
                         }
                       }
                     }
@@ -127,7 +134,7 @@ struct SessionManagementSheet: View {
                       }
                       if canManageSession {
                         Button("remove from session", systemImage: "person.badge.minus", role: .destructive) {
-                          pendingMemberChange = member
+                          pendingMemberChange = PendingMemberChange(member: member, isRemoving: true)
                         }
                       }
                     }
@@ -171,8 +178,9 @@ struct SessionManagementSheet: View {
         }
       }
       .contactAddition(pending: $pendingContactAddition)
-      .sheet(item: $pendingMemberChange) { member in
-        let isRemoving = draft.members.contains(member.pubkey)
+      .sheet(item: $pendingMemberChange) { change in
+        let member = change.member
+        let isRemoving = change.isRemoving
         LinkstrConfirmationSheet(
           title: isRemoving ? "remove from session" : "add to session",
           message: isRemoving

@@ -37,6 +37,7 @@ extension AdaptiveMediaView {
     playbackCandidateIndex = 0
     localPlaybackMode = .localPreferred
     localPlaybackRequestID = 0
+    isShowingFullscreenPlayer = false
   }
 
   func resolvePlaybackPresentation(
@@ -123,7 +124,7 @@ extension AdaptiveMediaView {
     let result = await SocialVideoExtractionService.shared.extractPlayableMedia(
       from: playbackSourceURL)
     guard isCurrentPlaybackTask(taskID), localPlaybackMode == .localPreferred else { return }
-    applyExtractionResult(result, sourceURL: playbackSourceURL)
+    applyExtractionResult(result)
   }
 
   func useCachedMedia(_ media: PlayableMedia) {
@@ -137,19 +138,13 @@ extension AdaptiveMediaView {
     extractionState = .ready([media])
   }
 
-  func applyExtractionResult(_ result: ExtractionState, sourceURL: URL) {
+  func applyExtractionResult(_ result: ExtractionState) {
     playbackCandidateIndex = 0
     extractionState = result
 
     switch result {
     case .ready(let candidates):
       LinkstrPlaybackDiagnostics.logger.debug("extraction ready: \(candidates.count) candidates")
-      guard let media = candidates.first, media.isLocalFile else { return }
-      Task {
-        await VideoCacheService.shared.touchCachedMedia(at: media.playbackURL)
-      }
-      cachedLocalMedia = media
-      persistLocalMedia?(sourceURL, media)
     case .noVideo:
       LinkstrPlaybackDiagnostics.logger.info("no extracted video; using fallback presentation")
       localPlaybackMode = .embedPreferred
@@ -167,10 +162,7 @@ extension AdaptiveMediaView {
       detectedMediaAspectRatio = nil
       playbackCandidateIndex = nextIndex
     } else {
-      applyExtractionResult(
-        .cannotExtract("none of the extracted video streams were playable."),
-        sourceURL: effectiveSourceURL
-      )
+      applyExtractionResult(.cannotExtract("none of the extracted video streams were playable."))
     }
   }
 

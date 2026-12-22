@@ -179,9 +179,20 @@ extension AdaptiveMediaView {
   private var showsEmbeddedPost: Bool {
     guard isEmbeddedContentReady, hasRenderedEmbeddedPost,
       embeddedLoadFailure == nil,
-      let presentation = activeResolvedPresentation, case .embedOnly = presentation.mediaStrategy
+      let presentation = activeResolvedPresentation
     else { return false }
+    switch effectiveMediaStrategy {
+    case .embedOnly:
+      break
+    case .extractionPreferred:
+      guard localPlaybackMode == .embedPreferred || (!isShowingNativePlayer && extractionState != nil) else {
+        return false
+      }
+    case .directVideo, .link:
+      return false
+    }
     return SocialURLHeuristics.isTwitterStatusURL(presentation.canonicalSourceURL)
+      || TelegramPost.id(for: presentation.canonicalSourceURL) != nil
   }
 
   var playbackReloadTaskID: String {

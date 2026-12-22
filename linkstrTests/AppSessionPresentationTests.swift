@@ -148,22 +148,7 @@ final class AppSessionPresentationTests: XCTestCase {
     XCTAssertLessThan(hold.speed, 0)
   }
 
-  func testReactionSummaryBadgeTextCapsAtTenPlus() {
-    XCTAssertEqual(
-      ReactionSummary(emoji: "🔥", count: 1, includesCurrentUser: false).badgeText,
-      "1"
-    )
-    XCTAssertEqual(
-      ReactionSummary(emoji: "🔥", count: 10, includesCurrentUser: false).badgeText,
-      "10"
-    )
-    XCTAssertEqual(
-      ReactionSummary(emoji: "🔥", count: 11, includesCurrentUser: false).badgeText,
-      "10+"
-    )
-  }
-
-  func testReactionSummaryReadOnlyBadgeTextHidesSingleReaction() {
+  func testReactionSummaryReadOnlyBadgeTextHidesSingleReactionAndCapsAtTenPlus() {
     XCTAssertNil(
       ReactionSummary(emoji: "🔥", count: 1, includesCurrentUser: false).readOnlyBadgeText
     )
@@ -172,12 +157,18 @@ final class AppSessionPresentationTests: XCTestCase {
       "2"
     )
     XCTAssertEqual(
-      ReactionSummary(emoji: "🔥", count: 12, includesCurrentUser: false).readOnlyBadgeText,
+      ReactionSummary(emoji: "🔥", count: 10, includesCurrentUser: false).readOnlyBadgeText,
+      "10"
+    )
+    XCTAssertEqual(
+      ReactionSummary(emoji: "🔥", count: 11, includesCurrentUser: false).readOnlyBadgeText,
       "10+"
     )
   }
 
   func testTwitterStatusResponseParserExtractsPreviewFromVXPath() throws {
+    XCTAssertFalse(TwitterStatusMediaSummary.empty.hasResolvedStatus)
+    XCTAssertFalse(TwitterStatusMediaSummary.empty.isCacheable)
     let json = try jsonObject(
       from: """
         {
@@ -197,6 +188,12 @@ final class AppSessionPresentationTests: XCTestCase {
     )
 
     let summary = TwitterStatusResponseParser.mediaSummary(from: json)
+    XCTAssertTrue(summary.hasResolvedStatus)
+    XCTAssertTrue(summary.isCacheable)
+    var partial = summary
+    partial.isComplete = false
+    XCTAssertTrue(partial.hasResolvedStatus)
+    XCTAssertFalse(partial.isCacheable)
     XCTAssertFalse(summary.hasVideo)
     XCTAssertEqual(summary.preview?.title, "frankie (@FrankieIsLost)")
     XCTAssertEqual(summary.preview?.bodyText, "watching the skyline drift by")
@@ -232,6 +229,7 @@ final class AppSessionPresentationTests: XCTestCase {
     )
 
     let summary = TwitterStatusResponseParser.mediaSummary(from: json)
+    XCTAssertTrue(summary.hasResolvedStatus)
     XCTAssertFalse(summary.hasVideo)
     XCTAssertEqual(summary.preview?.title, "AlphaFox (@alphafox)")
     XCTAssertEqual(summary.preview?.bodyText, "rainy night drive")

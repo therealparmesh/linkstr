@@ -7,13 +7,9 @@ struct ReactionSummary: Identifiable, Hashable {
 
   var id: String { emoji }
 
-  var badgeText: String {
-    count > 10 ? "10+" : "\(count)"
-  }
-
   var readOnlyBadgeText: String? {
     guard count > 1 else { return nil }
-    return badgeText
+    return count > 10 ? "10+" : "\(count)"
   }
 
   static func summaries(from reactions: [SessionReactionEntity], myPubkey: String?) -> [ReactionSummary] {

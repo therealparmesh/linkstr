@@ -103,6 +103,9 @@ final class NotificationNavigationTests: AppSessionTestCase {
     try await verifyLatePostScrollsWithoutOpening(in: container.mainContext, owner: owner, host: host)
 
     await verifyNotificationDismissesCovers(deepLinks: deepLinks, notifications: notifications, host: host)
+    await verifyCrossRouteDeepLinkTransitions(deepLinks: deepLinks, host: host)
+    deepLinks.clearPendingRoutes()
+    await waitUntil { host.presentedViewController == nil }
 
     notifications.enqueueNavigation(userInfo: reaction)
     await waitUntil {
@@ -142,6 +145,27 @@ final class NotificationNavigationTests: AppSessionTestCase {
       XCTAssertNil(deepLinks.pendingShareDraft)
       XCTAssertNil(deepLinks.pendingMediaSaveDraft)
       XCTAssertNil(deepLinks.pendingSharedURL)
+    }
+  }
+
+  private func verifyCrossRouteDeepLinkTransitions(
+    deepLinks: DeepLinkHandler, host: UIViewController
+  ) async {
+    XCTAssertTrue(deepLinks.handle(url: URL(string: "linkstr://open?url=https%3A%2F%2Fexample.invalid")!))
+    await waitUntil { host.presentedViewController != nil && deepLinks.pendingSharedURL != nil }
+
+    XCTAssertTrue(deepLinks.handle(url: URL(string: "linkstr://share?url=https%3A%2F%2Fexample.com%2Fshared")!))
+    await waitUntil {
+      host.presentedViewController != nil
+        && deepLinks.pendingSharedURL == nil
+        && deepLinks.pendingShareDraft?.url == "https://example.com/shared"
+    }
+
+    XCTAssertTrue(deepLinks.handle(url: URL(string: "linkstr://save?url=https%3A%2F%2Fexample.invalid")!))
+    await waitUntil {
+      host.presentedViewController != nil
+        && deepLinks.pendingShareDraft == nil
+        && deepLinks.pendingMediaSaveDraft?.url == "https://example.invalid"
     }
   }
 

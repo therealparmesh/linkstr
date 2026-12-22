@@ -125,6 +125,7 @@ struct LinkstrQRScannerRepresentable: UIViewRepresentable {
     private var session: AVCaptureSession?
     private let sessionQueue = DispatchQueue(label: "com.parmscript.linkstr.qr-camera", qos: .userInitiated)
     private var didEmitValue = false
+    private var isStopped = false
     private let onScanned: (String) -> Void
     private let onFailure: () -> Void
 
@@ -135,32 +136,42 @@ struct LinkstrQRScannerRepresentable: UIViewRepresentable {
 
     func configure(view: ScannerPreviewView) {
       let session = AVCaptureSession()
+      guard configureSession(session) else {
+        DispatchQueue.main.async { [weak self] in
+          guard let self, !self.isStopped else { return }
+          self.onFailure()
+        }
+        return
+      }
+      view.previewLayer.session = session
+      view.previewLayer.videoGravity = .resizeAspectFill
+      start(session)
+    }
+
+    private func configureSession(_ session: AVCaptureSession) -> Bool {
       session.beginConfiguration()
+      defer { session.commitConfiguration() }
 
       guard
         let device = AVCaptureDevice.default(for: .video),
         let input = try? AVCaptureDeviceInput(device: device),
         session.canAddInput(input)
       else {
-        onFailure()
-        return
+        return false
       }
       session.addInput(input)
 
       let output = AVCaptureMetadataOutput()
       guard session.canAddOutput(output) else {
-        onFailure()
-        return
+        return false
       }
       session.addOutput(output)
+      guard output.availableMetadataObjectTypes.contains(.qr) else {
+        return false
+      }
       output.setMetadataObjectsDelegate(self, queue: .main)
       output.metadataObjectTypes = [.qr]
-
-      session.commitConfiguration()
-      view.previewLayer.session = session
-      view.previewLayer.videoGravity = .resizeAspectFill
-
-      start(session)
+      return true
     }
 
     func start(_ session: AVCaptureSession) {
@@ -169,6 +180,7 @@ struct LinkstrQRScannerRepresentable: UIViewRepresentable {
     }
 
     func stop() {
+      isStopped = true
       guard let session else { return }
       self.session = nil
       sessionQueue.async { session.stopRunning() }

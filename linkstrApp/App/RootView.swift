@@ -4,6 +4,23 @@ private enum RootViewTimingDefaults {
   static let contentTransitionDuration: TimeInterval = 0.3
 }
 
+private enum PresentedDeepLink: Identifiable {
+  case sharedLink(URL)
+  case share(LinkstrDeepLinkCodec.ShareDraft, ownerPubkey: String)
+  case mediaSave(LinkstrDeepLinkCodec.MediaSaveDraft)
+
+  var id: String {
+    switch self {
+    case .sharedLink(let url):
+      return "sharedLink:\(url.absoluteString)"
+    case .share(let draft, _):
+      return "share:\(draft.id.uuidString)"
+    case .mediaSave(let draft):
+      return "mediaSave:\(draft.id.uuidString)"
+    }
+  }
+}
+
 @MainActor
 struct RootView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,40 +35,35 @@ struct RootView: View {
     self.pushNotifications = pushNotifications ?? .shared
   }
 
-  private var sharedLinkDetailBinding: Binding<Bool> {
+  private var presentedDeepLink: PresentedDeepLink? {
+    if canPresentShareComposer, let draft = deepLinkHandler.pendingShareDraft,
+      let ownerPubkey = session.identityService.pubkeyHex
+    {
+      return .share(draft, ownerPubkey: ownerPubkey)
+    }
+    if canPresentMediaSave, let draft = deepLinkHandler.pendingMediaSaveDraft {
+      return .mediaSave(draft)
+    }
+    if canPresentMediaSave, let url = deepLinkHandler.pendingSharedURL {
+      return .sharedLink(url)
+    }
+    return nil
+  }
+
+  private var presentedDeepLinkBinding: Binding<PresentedDeepLink?> {
     Binding(
-      get: { canPresentMediaSave && deepLinkHandler.pendingSharedURL != nil },
-      set: { isPresented in
-        if !isPresented {
+      get: { presentedDeepLink },
+      set: { route in
+        guard route == nil else { return }
+        switch presentedDeepLink {
+        case .sharedLink:
           deepLinkHandler.clearSharedLinkDetail()
-        }
-      }
-    )
-  }
-
-  private var shareDraftBinding: Binding<LinkstrDeepLinkCodec.ShareDraft?> {
-    Binding(
-      get: {
-        guard canPresentShareComposer else { return nil }
-        return deepLinkHandler.pendingShareDraft
-      },
-      set: { draft in
-        if draft == nil {
-          deepLinkHandler.clearShareDraft()
-        }
-      }
-    )
-  }
-
-  private var mediaSaveDraftBinding: Binding<LinkstrDeepLinkCodec.MediaSaveDraft?> {
-    Binding(
-      get: {
-        guard canPresentMediaSave else { return nil }
-        return deepLinkHandler.pendingMediaSaveDraft
-      },
-      set: { draft in
-        if draft == nil {
-          deepLinkHandler.clearMediaSaveDraft()
+        case .share(let draft, _):
+          deepLinkHandler.clearShareDraft(matching: draft)
+        case .mediaSave(let draft):
+          deepLinkHandler.clearMediaSaveDraft(matching: draft)
+        case nil:
+          break
         }
       }
     )
@@ -92,11 +104,7 @@ struct RootView: View {
             selectedTab: $selectedTab,
             relaySettingsRequest: toasts.relaySettingsRequest
           )
-          .environment(
-            \.isUnderlyingMediaCovered,
-            sharedLinkDetailBinding.wrappedValue || shareDraftBinding.wrappedValue != nil
-              || mediaSaveDraftBinding.wrappedValue != nil
-          )
+          .environment(\.isUnderlyingMediaCovered, presentedDeepLink != nil)
           .transition(.opacity)
         }
       }
@@ -149,10 +157,9 @@ struct RootView: View {
     .onChange(of: toasts.relaySettingsRequest) { _, _ in
       deepLinkHandler.clearPendingRoutes()
     }
-    .fullScreenCover(
-      isPresented: sharedLinkDetailBinding
-    ) {
-      if let sourceURL = deepLinkHandler.pendingSharedURL {
+    .fullScreenCover(item: presentedDeepLinkBinding) { route in
+      switch route {
+      case .sharedLink(let sourceURL):
         NavigationStack {
           DeepLinkDetailView(sourceURL: sourceURL, reloadID: sharedPlaybackReloadID)
             .linkstrBarChrome()
@@ -166,21 +173,13 @@ struct RootView: View {
               }
             }
         }
-      } else {
-        EmptyView()
-      }
-    }
-    .fullScreenCover(item: shareDraftBinding) { draft in
-      if let ownerPubkey = session.identityService.pubkeyHex {
+      case .share(let draft, let ownerPubkey):
         ShareComposerView(draft: draft, ownerPubkey: ownerPubkey)
           .id(draft.id)
-      } else {
-        EmptyView()
+      case .mediaSave(let draft):
+        ShareMediaSaveView(draft: draft)
+          .id(draft.id)
       }
-    }
-    .fullScreenCover(item: mediaSaveDraftBinding) { draft in
-      ShareMediaSaveView(draft: draft)
-        .id(draft.id)
     }
     .environment(toasts)
   }

@@ -5,7 +5,6 @@ private struct ContactAdditionModifier: ViewModifier {
   @EnvironmentObject private var session: AppSession
   @Binding var pending: ContactPresentation?
   @State private var isAdding = false
-  @State private var errorMessage: String?
 
   func body(content: Content) -> some View {
     content
@@ -19,11 +18,8 @@ private struct ContactAdditionModifier: ViewModifier {
         )
       }
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        if isAdding || errorMessage != nil {
-          LinkstrSheetStatusFooter(
-            message: isAdding ? "adding contact…" : (errorMessage ?? ""),
-            messageColor: isAdding ? LinkstrTheme.textSecondary : LinkstrTheme.destructive
-          )
+        if isAdding {
+          LinkstrSheetStatusFooter(message: "adding contact…")
         }
       }
   }
@@ -31,11 +27,9 @@ private struct ContactAdditionModifier: ViewModifier {
   private func add(_ person: ContactPresentation) {
     guard !isAdding else { return }
     isAdding = true
-    errorMessage = nil
     Task { @MainActor in
-      let result = await session.performFormMutation { await session.ensureContact(pubkey: person.pubkey) }
+      await session.ensureContact(pubkey: person.pubkey)
       isAdding = false
-      errorMessage = result.errorMessage
     }
   }
 }
@@ -45,7 +39,6 @@ private struct ContactRemovalModifier: ViewModifier {
   @Binding var pending: ContactEntity?
   var didRemove: () -> Void
   @State private var isRemoving = false
-  @State private var errorMessage: String?
 
   func body(content: Content) -> some View {
     content
@@ -60,11 +53,8 @@ private struct ContactRemovalModifier: ViewModifier {
         )
       }
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        if isRemoving || errorMessage != nil {
-          LinkstrSheetStatusFooter(
-            message: isRemoving ? "removing contact…" : (errorMessage ?? ""),
-            messageColor: isRemoving ? LinkstrTheme.textSecondary : LinkstrTheme.destructive
-          )
+        if isRemoving {
+          LinkstrSheetStatusFooter(message: "removing contact…")
         }
       }
   }
@@ -73,11 +63,10 @@ private struct ContactRemovalModifier: ViewModifier {
     guard !isRemoving else { return }
     UINotificationFeedbackGenerator().notificationOccurred(.warning)
     isRemoving = true
-    errorMessage = nil
     Task { @MainActor in
-      let result = await session.performFormMutation { await session.removeContact(contact) }
+      let didSucceed = await session.removeContact(contact)
       isRemoving = false
-      if result.didSucceed { didRemove() } else { errorMessage = result.errorMessage }
+      if didSucceed { didRemove() }
     }
   }
 }
