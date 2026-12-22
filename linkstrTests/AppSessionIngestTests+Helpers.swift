@@ -44,7 +44,6 @@ extension AppSessionIngestTests {
     _ session: AppSession,
     _ event: IngestOp,
     members: [String],
-    rootID: String? = nil,
     name: String? = nil,
     source: DirectMessageIngestSource = .live
   ) {
@@ -55,7 +54,7 @@ extension AppSessionIngestTests {
         createdAt: Date(timeIntervalSince1970: event.time),
         payload: LinkstrPayload(
           conversationID: event.sessionID,
-          rootID: rootID ?? "op-\(event.id)",
+          rootID: "op-\(event.id)",
           kind: .sessionMembers,
           url: nil,
           note: nil,

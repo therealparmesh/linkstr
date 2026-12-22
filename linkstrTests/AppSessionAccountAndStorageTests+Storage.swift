@@ -9,12 +9,16 @@ extension AppSessionAccountAndStorageTests {
     let (session, _) = try makeSession()
     let video = makeManagedVideoURL()
     let thumbnail = makeManagedThumbnailURL()
-    let before = try await session.messageStore.managedStorageUsage()
+    let beforeUsage = await session.clearableStorageUsage()
+    let before = try XCTUnwrap(beforeUsage)
     try Data("draft".utf8).write(to: thumbnail)
     try Data("clip".utf8).write(to: video)
-    let after = try await session.messageStore.managedStorageUsage()
+    let afterUsage = await session.clearableStorageUsage()
+    let after = try XCTUnwrap(afterUsage)
     XCTAssertEqual(after.previewBytes - before.previewBytes, 5)
     XCTAssertEqual(after.cachedMediaBytes - before.cachedMediaBytes, 4)
+    XCTAssertTrue(after.hasPreviews)
+    XCTAssertTrue(after.hasDownloads)
     try session.messageStore.clearCachedMedia()
     XCTAssertFalse(FileManager.default.fileExists(atPath: video.path))
     XCTAssertTrue(FileManager.default.fileExists(atPath: thumbnail.path))
@@ -139,54 +143,34 @@ extension AppSessionAccountAndStorageTests {
     }
   }
 
-  func testLogOutClearLocalDataRemovesStoredThumbnailFiles() throws {
+  func testLogOutClearLocalDataRemovesStoredThumbnailAndVideoFiles() throws {
     let (session, container) = try makeSession()
     try session.identityService.createNewIdentity()
     let ownerPubkey = try XCTUnwrap(session.identityService.pubkeyHex)
 
     let thumbnailURL = makeManagedThumbnailURL()
+    let cachedMediaURL = makeManagedVideoURL()
     try Data("thumbnail".utf8).write(to: thumbnailURL, options: .atomic)
+    try Data("media".utf8).write(to: cachedMediaURL, options: .atomic)
 
     let message = try makeMessage(
-      eventID: "message-thumbnail",
-      conversationID: "conversation-thumbnail",
+      eventID: "message-media",
+      conversationID: "conversation-media",
       senderPubkey: "peer",
       ownerPubkey: ownerPubkey
     )
     try message.setMetadata(title: "Title", thumbnailURL: thumbnailURL.path)
-    container.mainContext.insert(message)
-    try container.mainContext.save()
-
-    XCTAssertTrue(FileManager.default.fileExists(atPath: thumbnailURL.path))
-
-    session.logOut(clearLocalData: true)
-
-    XCTAssertFalse(FileManager.default.fileExists(atPath: thumbnailURL.path))
-  }
-
-  func testLogOutClearLocalDataRemovesStoredVideoFiles() throws {
-    let (session, container) = try makeSession()
-    try session.identityService.createNewIdentity()
-    let ownerPubkey = try XCTUnwrap(session.identityService.pubkeyHex)
-
-    let cachedMediaURL = makeManagedVideoURL()
-    try Data("media".utf8).write(to: cachedMediaURL, options: .atomic)
-
-    let message = try makeMessage(
-      eventID: "message-video",
-      conversationID: "conversation-video",
-      senderPubkey: "peer",
-      ownerPubkey: ownerPubkey
-    )
     message.cachedMediaPath = cachedMediaURL.path
     message.cachedMediaSourceURL = "https://example.com/video.mp4"
     container.mainContext.insert(message)
     try container.mainContext.save()
 
+    XCTAssertTrue(FileManager.default.fileExists(atPath: thumbnailURL.path))
     XCTAssertTrue(FileManager.default.fileExists(atPath: cachedMediaURL.path))
 
     session.logOut(clearLocalData: true)
 
+    XCTAssertFalse(FileManager.default.fileExists(atPath: thumbnailURL.path))
     XCTAssertFalse(FileManager.default.fileExists(atPath: cachedMediaURL.path))
   }
 

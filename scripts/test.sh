@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -69,7 +69,7 @@ fi
 
 echo -e "\n${BOLD}Running push-service Go tests…${RESET}\n"
 
-if (cd "$ROOT/push-service" && go test -v -count=1 ./...); then
+if (cd "$ROOT/push-service" && go vet ./... && go test -v -race -count=1 ./...); then
   echo -e "\n${GREEN}✔ Go tests passed${RESET}"
 else
   echo -e "\n${RED}✖ Go tests failed${RESET}"

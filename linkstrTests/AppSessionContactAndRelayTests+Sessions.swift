@@ -125,30 +125,28 @@ extension AppSessionContactAndRelayTests {
     XCTAssertEqual(requests, [[contact.targetPubkey]])
   }
 
-  func testResolvedIdentityHidesDuplicateNPubLineWhenNoNameExists() throws {
-    let pubkeyHex = try TestKeyMaterialFactory.makePubkeyHex()
-
-    let identity = LinkstrResolvedIdentity(
-      localAlias: nil,
-      chosenName: nil,
-      pubkeyHex: pubkeyHex
-    )
-
-    XCTAssertNil(identity.avatarName)
-    XCTAssertEqual(identity.displayName, "\(identity.npub.prefix(12))…\(identity.npub.suffix(8))")
-    XCTAssertFalse(identity.showsNPubLine)
-  }
-
   func testIdentityAvatarUsesAliasThenProfileNameWithoutTreatingKeyAsName() throws {
+    struct IdentityCase {
+      let alias: String?
+      let profile: String?
+      let expected: String?
+    }
     let pubkey = try TestKeyMaterialFactory.makePubkeyHex()
-    for (alias, profile, expected) in [
-      (" My friend ", "Alice", "My friend"),
-      ("   ", " Alice ", "Alice"),
-      ("   ", "   ", nil)
-    ] {
-      let identity = LinkstrResolvedIdentity(localAlias: alias, chosenName: profile, pubkeyHex: pubkey)
-      XCTAssertEqual(identity.avatarName, expected)
-      XCTAssertEqual(identity.showsNPubLine, expected != nil)
+    let cases = [
+      IdentityCase(alias: " My friend ", profile: "Alice", expected: "My friend"),
+      IdentityCase(alias: "   ", profile: " Alice ", expected: "Alice"),
+      IdentityCase(alias: "   ", profile: "   ", expected: nil),
+      IdentityCase(alias: nil, profile: nil, expected: nil)
+    ]
+    for item in cases {
+      let identity = LinkstrResolvedIdentity(
+        localAlias: item.alias, chosenName: item.profile, pubkeyHex: pubkey
+      )
+      XCTAssertEqual(identity.avatarName, item.expected)
+      XCTAssertEqual(identity.showsNPubLine, item.expected != nil)
+      if item.expected == nil {
+        XCTAssertEqual(identity.displayName, "\(identity.npub.prefix(12))…\(identity.npub.suffix(8))")
+      }
     }
   }
 

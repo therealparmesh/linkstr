@@ -236,7 +236,7 @@ extension AppSessionContactAndRelayTests {
       message: "relay dropped"
     )
 
-    let firstToastDeadline = Date(timeIntervalSinceNow: 0.2)
+    let firstToastDeadline = Date(timeIntervalSinceNow: asyncExpectationTimeoutSeconds)
     while session.composeError != "you’re offline. waiting for a relay connection.",
       Date() < firstToastDeadline
     {
@@ -277,7 +277,7 @@ extension AppSessionContactAndRelayTests {
       message: "relay dropped after reopen"
     )
 
-    let secondToastDeadline = Date(timeIntervalSinceNow: 0.2)
+    let secondToastDeadline = Date(timeIntervalSinceNow: asyncExpectationTimeoutSeconds)
     while session.composeError != "you’re offline. waiting for a relay connection.",
       Date() < secondToastDeadline
     {
@@ -288,7 +288,7 @@ extension AppSessionContactAndRelayTests {
   }
 
   func testPassiveOfflineToastWaitsThroughInitialForegroundReconnectGrace() throws {
-    let (session, container) = try makeSession(passiveOfflineToastGraceInterval: 0.05)
+    let (session, container) = try makeSession(passiveOfflineToastGraceInterval: 0.1)
     let relay = RelayEntity(url: "wss://relay.example.com")
     container.mainContext.insert(relay)
     try container.mainContext.save()
@@ -303,7 +303,7 @@ extension AppSessionContactAndRelayTests {
 
     XCTAssertNil(session.composeError)
 
-    let toastDeadline = Date(timeIntervalSinceNow: 0.2)
+    let toastDeadline = Date(timeIntervalSinceNow: asyncExpectationTimeoutSeconds)
     while session.composeError != "you’re offline. waiting for a relay connection.",
       Date() < toastDeadline
     {

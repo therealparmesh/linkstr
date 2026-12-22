@@ -275,10 +275,6 @@ extension AppSessionAccountAndStorageTests {
     let secondOwner = try TestKeyMaterialFactory.makePubkeyHex()
     let thumbnailURL = makeManagedThumbnailURL()
     let videoURL = makeManagedVideoURL()
-    defer {
-      try? FileManager.default.removeItem(at: thumbnailURL)
-      try? FileManager.default.removeItem(at: videoURL)
-    }
     try Data("shared thumbnail".utf8).write(to: thumbnailURL)
     try Data("shared video".utf8).write(to: videoURL)
     for (owner, label) in [(firstOwner, "first"), (secondOwner, "second")] {

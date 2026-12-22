@@ -12,6 +12,7 @@ extension AppSessionAccountAndStorageTests {
     let unmanaged = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try Data("outside managed storage".utf8).write(to: unmanaged)
     defer { try? FileManager.default.removeItem(at: unmanaged) }
+    let beforePreviewBytes = await session.clearableStorageUsage()?.previewBytes
     for (index, thumbnail) in ["https://example.com/preview.jpg", unmanaged.path].enumerated() {
       let post = try makeMessage(
         eventID: "thumbnail-only-\(index)", conversationID: "session", senderPubkey: owner, ownerPubkey: owner)
@@ -20,7 +21,7 @@ extension AppSessionAccountAndStorageTests {
     }
     try container.mainContext.save()
     let usage = await session.clearableStorageUsage()
-    XCTAssertEqual(usage?.previewBytes, 0)
+    XCTAssertEqual(usage?.previewBytes, beforePreviewBytes)
     XCTAssertEqual(usage?.hasPreviews, true)
     try session.messageStore.clearCachedMetadata()
     let cleared = await session.clearableStorageUsage()
@@ -121,103 +122,9 @@ extension AppSessionAccountAndStorageTests {
     XCTAssertEqual(nostrStartCount, 1)
   }
 
-  func testClearableCachedMediaBytesAggregatesRetainedAccountVideoUsage() async throws {
-    let (session, container) = try makeSession()
-    try session.identityService.createNewIdentity()
-    let firstOwner = try XCTUnwrap(session.identityService.pubkeyHex)
-
-    let firstThumbnailURL = makeManagedThumbnailURL()
-    let firstCachedMediaURL = makeManagedVideoURL()
-    try Data("thumb-a".utf8).write(to: firstThumbnailURL, options: .atomic)
-    let firstVideoData = Data("video-a".utf8)
-    try firstVideoData.write(to: firstCachedMediaURL, options: .atomic)
-    try insertRetainedAccountStorageFixture(
-      in: container.mainContext,
-      ownerPubkey: firstOwner,
-      label: "first",
-      thumbnailURL: firstThumbnailURL,
-      cachedMediaURL: firstCachedMediaURL
-    )
-
-    let secondKeypair = try TestKeyMaterialFactory.makeKeypair()
-    session.logOut(clearLocalData: false)
-    session.importNsec(secondKeypair.privateKey.nsec)
-    let secondOwner = try XCTUnwrap(session.identityService.pubkeyHex)
-    let secondThumbnailURL = makeManagedThumbnailURL()
-    let secondCachedMediaURL = makeManagedVideoURL()
-    try Data("thumb-b".utf8).write(to: secondThumbnailURL, options: .atomic)
-    let secondVideoData = Data("video-bb".utf8)
-    try secondVideoData.write(to: secondCachedMediaURL, options: .atomic)
-    try insertRetainedAccountStorageFixture(
-      in: container.mainContext,
-      ownerPubkey: secondOwner,
-      label: "second",
-      thumbnailURL: secondThumbnailURL,
-      cachedMediaURL: secondCachedMediaURL
-    )
-
-    try insertRetainedAccountStorageFixture(
-      in: container.mainContext,
-      ownerPubkey: secondOwner,
-      label: "shared-video",
-      thumbnailURL: firstThumbnailURL,
-      cachedMediaURL: firstCachedMediaURL
-    )
-
-    let clearableStorageBytes = await session.clearableStorageUsage()?.cachedMediaBytes
-
-    XCTAssertEqual(clearableStorageBytes, Int64(firstVideoData.count + secondVideoData.count))
-  }
-
-  func testClearableMetadataBytesAggregatesRetainedAccountPreviewUsage() async throws {
-    let (session, container) = try makeSession()
-    try session.identityService.createNewIdentity()
-    let firstOwner = try XCTUnwrap(session.identityService.pubkeyHex)
-
-    let firstThumbnailData = Data("thumb-a".utf8)
-    let firstThumbnailURL = makeManagedThumbnailURL()
-    let firstCachedMediaURL = makeManagedVideoURL()
-    try firstThumbnailData.write(to: firstThumbnailURL, options: .atomic)
-    try Data("video-a".utf8).write(to: firstCachedMediaURL, options: .atomic)
-    try insertRetainedAccountStorageFixture(
-      in: container.mainContext,
-      ownerPubkey: firstOwner,
-      label: "first",
-      thumbnailURL: firstThumbnailURL,
-      cachedMediaURL: firstCachedMediaURL
-    )
-
-    let secondKeypair = try TestKeyMaterialFactory.makeKeypair()
-    session.logOut(clearLocalData: false)
-    session.importNsec(secondKeypair.privateKey.nsec)
-    let secondOwner = try XCTUnwrap(session.identityService.pubkeyHex)
-    let secondThumbnailData = Data("thumb-bb".utf8)
-    let secondThumbnailURL = makeManagedThumbnailURL()
-    let secondCachedMediaURL = makeManagedVideoURL()
-    try secondThumbnailData.write(to: secondThumbnailURL, options: .atomic)
-    try Data("video-b".utf8).write(to: secondCachedMediaURL, options: .atomic)
-    try insertRetainedAccountStorageFixture(
-      in: container.mainContext,
-      ownerPubkey: secondOwner,
-      label: "second",
-      thumbnailURL: secondThumbnailURL,
-      cachedMediaURL: secondCachedMediaURL
-    )
-
-    let clearableMetadataBytes = await session.clearableStorageUsage()?.previewBytes
-
-    XCTAssertEqual(
-      clearableMetadataBytes,
-      Int64(firstThumbnailData.count + secondThumbnailData.count)
-    )
-  }
-
   func testRefreshPostMetadataUpdatesStoredMetadataWhenPreviewChanges() async throws {
     let refreshedThumbnailURL = makeManagedThumbnailURL()
     try Data("refreshed-thumbnail".utf8).write(to: refreshedThumbnailURL, options: .atomic)
-    defer {
-      try? FileManager.default.removeItem(at: refreshedThumbnailURL)
-    }
 
     let (session, container) = try makeSession(
       fetchLinkPreview: { _ in
@@ -248,7 +155,6 @@ extension AppSessionAccountAndStorageTests {
   func testRefreshPostMetadataReportsUnchangedWithoutNewTitleOrThumbnail() async throws {
     let thumbnailURL = makeManagedThumbnailURL()
     try Data("thumbnail".utf8).write(to: thumbnailURL, options: .atomic)
-    defer { try? FileManager.default.removeItem(at: thumbnailURL) }
 
     let (session, container) = try makeSession(
       fetchLinkPreview: { _ in

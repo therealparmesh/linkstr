@@ -126,7 +126,6 @@ class AppSessionTestCase: XCTestCase {
     publishFollowList: (([String]) async throws -> String)? = nil,
     publishRelayEvent: ((NostrEvent) async throws -> String)? = nil,
     sendPayload: ((LinkstrPayload, [String]) async throws -> SentPayloadReceipt)? = nil,
-    skipNostrNetworkStartup: Bool = true,
     onNostrStart: (() -> Void)? = nil,
     requestProfileMetadata: (([String]) -> Bool)? = nil,
     remoteProfileLookupRetryNanoseconds: UInt64? = nil,
@@ -149,7 +148,7 @@ class AppSessionTestCase: XCTestCase {
     testingOverrides.publishFollowList = publishFollowList
     testingOverrides.publishRelayEvent = publishRelayEvent
     testingOverrides.sendPayload = sendPayload
-    testingOverrides.skipNostrNetworkStartup = skipNostrNetworkStartup
+    testingOverrides.skipNostrNetworkStartup = true
     testingOverrides.onNostrStart = onNostrStart
     testingOverrides.requestProfileMetadata = requestProfileMetadata
     testingOverrides.remoteProfileLookupRetryNanoseconds = remoteProfileLookupRetryNanoseconds
