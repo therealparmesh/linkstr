@@ -212,9 +212,7 @@ extension AppSession {
         sessionID: sessionID,
         rootID: incoming.eventID
       ) {
-        if existing.appendPublishedTransportEventIDs(transportEventIDs) {
-          try modelContext.save()
-        }
+        try appendTransportEventIDs(transportEventIDs, to: existing)
         return .applied
       }
 
@@ -258,8 +256,14 @@ extension AppSession {
       linkType: URLClassifier.classify(params.normalizedURL),
       publishedTransportEventIDs: params.transportEventIDs
     )
+    let previousUpdatedAt = existingSession.updatedAt
     existingSession.updatedAt = max(existingSession.updatedAt, incoming.createdAt)
-    try messageStore.insert(message)
+    do {
+      try messageStore.insert(message)
+    } catch {
+      existingSession.updatedAt = previousUpdatedAt
+      throw error
+    }
     return .applied
   }
 
@@ -275,12 +279,23 @@ extension AppSession {
       sessionID: sessionID,
       rootID: eventID
     ) {
-      if existing.appendPublishedTransportEventIDs(transportEventIDs) {
-        try? modelContext.save()
-      }
+      try? appendTransportEventIDs(transportEventIDs, to: existing)
       return .applied
     }
     reportIncomingPersistenceError(error)
     return .ignored
+  }
+
+  private func appendTransportEventIDs(
+    _ eventIDs: [String], to existing: SessionMessageEntity
+  ) throws {
+    let previousStorage = existing.publishedTransportEventIDsStorage
+    guard existing.appendPublishedTransportEventIDs(eventIDs) else { return }
+    do {
+      try modelContext.save()
+    } catch {
+      existing.publishedTransportEventIDsStorage = previousStorage
+      throw error
+    }
   }
 }

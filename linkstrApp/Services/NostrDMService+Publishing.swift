@@ -4,6 +4,7 @@ import NostrSDK
 extension NostrDMService {
   struct ProfileQuery {
     let requestID: UUID
+    let filter: Filter
     let expectedRelays: Set<String>
     var completedRelays = Set<String>()
     var failed = false
@@ -70,7 +71,8 @@ extension NostrDMService {
     }
 
     let subscriptionID = "linkstr-profile-lookup-\(UUID().uuidString.lowercased())"
-    profileQueries[subscriptionID] = ProfileQuery(requestID: requestID, expectedRelays: expectedRelayURLs)
+    profileQueries[subscriptionID] = ProfileQuery(
+      requestID: requestID, filter: filter, expectedRelays: expectedRelayURLs)
     _ = relayPool.subscribe(with: filter, subscriptionId: subscriptionID)
     profileQueryTasks[subscriptionID] = Task { [weak self] in
       do { try await Task.sleep(nanoseconds: NostrDMTimingDefaults.profileLookupTimeoutNanoseconds) } catch { return }
@@ -153,6 +155,7 @@ extension NostrDMService {
     _ events: [NostrEvent],
     timeoutSeconds: TimeInterval = NostrDMTimingDefaults.relayAcceptanceTimeoutSeconds
   ) async throws -> [String] {
+    try Task.checkCancellation()
     let eventIDs = events.map(\.id)
     guard !eventIDs.isEmpty else {
       throw NostrServiceError.relayUnavailable
@@ -163,31 +166,45 @@ extension NostrDMService {
       throw NostrServiceError.relayUnavailable
     }
 
-    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-      let batchID = publishAckTracker.registerBatch(
-        eventIDs: eventIDs,
-        expectedRelayURLs: expectedRelayURLs
-      )
-      pendingPublishContinuations[batchID] = continuation
-      pendingPublishBatchTimeoutTasks[batchID] = Task { @MainActor [weak self] in
-        guard let self else { return }
-        try? await Task.sleep(
-          for: .seconds(
-            max(
-              NostrDMTimingDefaults.minimumRelayAcceptanceTimeoutSeconds,
-              timeoutSeconds
+    let batchID = publishAckTracker.registerBatch(
+      eventIDs: eventIDs,
+      expectedRelayURLs: expectedRelayURLs
+    )
+    try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        guard !Task.isCancelled else {
+          publishAckTracker.removeBatch(batchID)
+          continuation.resume(throwing: CancellationError())
+          return
+        }
+        pendingPublishContinuations[batchID] = continuation
+        pendingPublishBatchTimeoutTasks[batchID] = Task { @MainActor [weak self] in
+          guard let self else { return }
+          try? await Task.sleep(
+            for: .seconds(
+              max(
+                NostrDMTimingDefaults.minimumRelayAcceptanceTimeoutSeconds,
+                timeoutSeconds
+              )
             )
           )
-        )
-        guard !Task.isCancelled else { return }
-        self.finishPendingPublishBatch(
-          batchID: batchID,
-          result: .failure(NostrServiceError.publishTimedOut)
-        )
-      }
+          guard !Task.isCancelled else { return }
+          self.finishPendingPublishBatch(
+            batchID: batchID,
+            result: .failure(NostrServiceError.publishTimedOut)
+          )
+        }
 
-      for event in events {
-        relayPool?.publishEvent(event)
+        for event in events {
+          relayPool?.publishEvent(event)
+        }
+      }
+    } onCancel: {
+      Task { @MainActor [weak self] in
+        self?.finishPendingPublishBatch(
+          batchID: batchID,
+          result: .failure(CancellationError())
+        )
       }
     }
 

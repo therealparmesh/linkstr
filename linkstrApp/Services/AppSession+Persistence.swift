@@ -99,6 +99,30 @@ extension AppSession {
     suppressUnreadDuringHistoricalRestore = false
     didEvalHistoricalUnreadPolicy = true
     drainPendingIncomingMessagesIfNeeded()
+    discardPendingUnauthorizedHistoricalMessages()
+  }
+
+  private func discardPendingUnauthorizedHistoricalMessages() {
+    guard let ownerPubkey = identityService.pubkeyHex else { return }
+    pendingIncomingMessages.removeAll { pending in
+      let incoming = pending.incoming
+      guard incoming.source == .historical else { return false }
+      switch incoming.payload.kind {
+      case .root, .reaction, .noteEdit:
+        let sessionID = incoming.payload.conversationID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sessionID.isEmpty,
+          (try? messageStore.session(sessionID: sessionID, ownerPubkey: ownerPubkey)) != nil
+        else { return false }
+        return !inboundMembershipIsActive(
+          sessionID: sessionID,
+          senderPubkey: incoming.senderPubkey,
+          timestamp: incoming.createdAt,
+          source: .historical
+        )
+      case .sessionCreate, .sessionMembers, .sessionDelete, .rootDelete:
+        return false
+      }
+    }
   }
 
   func evaluateInitialHistoricalUnreadPolicyIfNeeded(for incoming: ReceivedDirectMessage) {

@@ -95,7 +95,6 @@
 		6438CB7494226F6FD9C9ECDA /* HLSDownloadManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F87769B0E580C05D19DC6BA /* HLSDownloadManagerTests.swift */; };
 		644CCBC5ABB2C8109F4F29EA /* AppSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5CA1809012B5477CF96B9E8 /* AppSession.swift */; };
 		671922683847E44B1187837F /* LinkstrTheme+Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2AA92A2869E079603071C96 /* LinkstrTheme+Components.swift */; };
-		671D28FA97C14E6BA928CD76 /* SessionMessageStore+Fetching.swift in Sources */ = {isa = PBXBuildFile; fileRef = D89137573015429D6021B85C /* SessionMessageStore+Fetching.swift */; };
 		6900C6D1B70D4C7F25777609 /* AppSessionPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73A9C333D8B5988353F7DE3C /* AppSessionPushTests.swift */; };
 		6AB3C56E352FC9C5C20E4BF8 /* ManagedLocalFileScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9928A74B5A3130F488D2287 /* ManagedLocalFileScope.swift */; };
 		6AE209A1EE7C58174EA3A30C /* MediaAudioSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45EAAE84FFB794FA5280622D /* MediaAudioSessionController.swift */; };
@@ -178,6 +177,7 @@
 		B7863404BF8D17F25DBDACB8 /* PublishAckTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 936898CE3B6551FD64EC159D /* PublishAckTrackerTests.swift */; };
 		B904D2F49467D7C7DBCA13D1 /* PostDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92BD6D05E5DF16FC27ED5440 /* PostDetailView.swift */; };
 		BD2E9845C77060F971BC0B1F /* AddedYouView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FB978506A86E0E6416B3FDA /* AddedYouView.swift */; };
+		BEF70D0F2D3255F5E2EFBDCF /* SessionMessageStore+Deletions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B84D7788D732AB7EEEDEC622 /* SessionMessageStore+Deletions.swift */; };
 		C08E956DF0C450057F52B18D /* AppSessionMutationTests+DeleteSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 380B571F61F0C25CD1CEF196 /* AppSessionMutationTests+DeleteSession.swift */; };
 		C0EA7461CD38B51347377CB5 /* DeepLinkCodecTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D33336CFF6A92115695D5710 /* DeepLinkCodecTests.swift */; };
 		C18143F98F4C67383F834FE3 /* PrivatePreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BDB4C87FCCD993AB7C7A41 /* PrivatePreference.swift */; };
@@ -452,6 +452,7 @@
 		B5CA1809012B5477CF96B9E8 /* AppSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSession.swift; sourceTree = "<group>"; };
 		B5E2366EF19C7FECF60AD6B9 /* FollowRelationshipEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowRelationshipEntity.swift; sourceTree = "<group>"; };
 		B8170C2B6ECB684CC17D5FA8 /* ContactKeyParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactKeyParserTests.swift; sourceTree = "<group>"; };
+		B84D7788D732AB7EEEDEC622 /* SessionMessageStore+Deletions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionMessageStore+Deletions.swift"; sourceTree = "<group>"; };
 		B8B97E7A5FA8F1A10982E494 /* NostrEventValidationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrEventValidationTests.swift; sourceTree = "<group>"; };
 		B92D99F19E1D194BD68A4776 /* NewPostSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewPostSheet.swift; sourceTree = "<group>"; };
 		B9484B8148C6B6999662D248 /* AccountStateEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountStateEntity.swift; sourceTree = "<group>"; };
@@ -487,7 +488,6 @@
 		D61080B5C5DE5D5D9B0482D7 /* linkstr.Debug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = linkstr.Debug.entitlements; sourceTree = "<group>"; };
 		D65CD78440B8C43CB104F830 /* BackupValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupValidation.swift; sourceTree = "<group>"; };
 		D6B1CB3C935CEA040BB92731 /* WatchPostControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchPostControls.swift; sourceTree = "<group>"; };
-		D89137573015429D6021B85C /* SessionMessageStore+Fetching.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionMessageStore+Fetching.swift"; sourceTree = "<group>"; };
 		DAC6A5CA5792D4F814466B27 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		DAFFF26A5879A5C7A2D01E11 /* SocialVideoExtractionService+Facebook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SocialVideoExtractionService+Facebook.swift"; sourceTree = "<group>"; };
 		DB734885C441C14B639E202D /* PrivatePreferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivatePreferenceTests.swift; sourceTree = "<group>"; };
@@ -748,7 +748,7 @@
 				F92603CDA254F0FCD69CE531 /* RelayHistoryPage.swift */,
 				40223E61B35138278927854E /* RelayStore.swift */,
 				7F7AE065C377DDE02D85EAEB /* SessionMessageStore.swift */,
-				D89137573015429D6021B85C /* SessionMessageStore+Fetching.swift */,
+				B84D7788D732AB7EEEDEC622 /* SessionMessageStore+Deletions.swift */,
 				2B51633F30C9325002364199 /* SessionMessageStore+Queries.swift */,
 				37332D15B05B1CE83C46C8CF /* SessionMessageStore+Storage.swift */,
 				659FD95AEC32EABA9F868F07 /* SocialMediaPageLoader.swift */,
@@ -1177,7 +1177,7 @@
 				E967FB1B884E06319559D4D6 /* SessionManagementSheet.swift in Sources */,
 				A35BF9C1FB26D4F9A6085101 /* SessionMessageEntity+Helpers.swift in Sources */,
 				EFB1E937F4990440094A21ED /* SessionMessageEntity.swift in Sources */,
-				671D28FA97C14E6BA928CD76 /* SessionMessageStore+Fetching.swift in Sources */,
+				BEF70D0F2D3255F5E2EFBDCF /* SessionMessageStore+Deletions.swift in Sources */,
 				6F4D15109DD30B9EA6520F4C /* SessionMessageStore+Queries.swift in Sources */,
 				B4962855CFB26658C75244E9 /* SessionMessageStore+Storage.swift in Sources */,
 				FE3FA6312004F64802AECF32 /* SessionMessageStore.swift in Sources */,

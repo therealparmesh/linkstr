@@ -90,6 +90,7 @@ final class NostrDMService: ObservableObject, EventCreating {
   var onPrivatePreferencesReady: (() async -> Void)?
   let privatePreferencesSubscriptionID = "linkstr-private-preferences"
   var pendingAuthenticationEvents: [String: String] = [:]
+  var readOnlyRelays = Set<String>()
   var onRelayStatus: ((String, RelayHealthStatus, String?) -> Void)?
   var onInitialBackfillComplete: (() -> Void)?
   private var configuredRelayURLs = Set<String>()
@@ -183,6 +184,7 @@ final class NostrDMService: ObservableObject, EventCreating {
     activeBackfillStates = [:]
     settledHistoryRelays = []
     liveSubscriptions = [:]
+    readOnlyRelays = []
     didNotifyInitialBackfillCompletion = false
     didLoadHistory = false
     liveSubscriptionSince =
@@ -257,6 +259,7 @@ final class NostrDMService: ObservableObject, EventCreating {
     onPrivatePreference = nil
     onPrivatePreferencesReady = nil
     pendingAuthenticationEvents.removeAll()
+    readOnlyRelays.removeAll()
     onRelayStatus = nil
     onInitialBackfillComplete = nil
     configuredRelayURLs.removeAll()
@@ -309,6 +312,12 @@ extension NostrDMService {
         let filter = Filter(authors: [keypair.publicKey.hex], kinds: [PrivatePreferenceCodec.kind.rawValue], limit: 0)
       {
         try relay.subscribe(with: filter, subscriptionId: privatePreferencesSubscriptionID)
+      }
+      for (id, query) in profileQueries
+      where query.expectedRelays.contains(relay.url.absoluteString)
+        && !query.completedRelays.contains(relay.url.absoluteString)
+      {
+        try relay.subscribe(with: query.filter, subscriptionId: id)
       }
       restartHistory(on: relay)
     } catch {

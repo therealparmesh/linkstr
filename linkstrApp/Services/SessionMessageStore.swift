@@ -54,7 +54,12 @@ final class SessionMessageStore {
 
   func insert(_ message: SessionMessageEntity) throws {
     modelContext.insert(message)
-    try modelContext.save()
+    do {
+      try modelContext.save()
+    } catch {
+      modelContext.delete(message)
+      throw error
+    }
   }
 
   func message(storageID: String) throws -> SessionMessageEntity? {
@@ -125,30 +130,41 @@ final class SessionMessageStore {
     else { return false }
 
     let name = params.sessionName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let entity: SessionEntity
-    if let existing = try session(sessionID: id, ownerPubkey: owner) {
+    let existing = try session(sessionID: id, ownerPubkey: owner)
+    if let existing {
       guard existing.createdByPubkey == params.createdByPubkey,
         try shouldApplyMemberSnapshot(to: existing, updatedAt: date, eventID: params.eventID)
       else { return false }
-      let latest = max(existing.updatedAt, date)
-      if !name.isEmpty, name != existing.name {
-        try existing.updateName(name, updatedAt: latest)
-      } else {
-        existing.updatedAt = latest
-      }
-      entity = existing
     } else {
       guard !name.isEmpty, members.contains(owner) else { return false }
-      entity = try SessionEntity(
-        ownerPubkey: owner, sessionID: id, name: name, createdByPubkey: params.createdByPubkey,
-        createdAt: date, updatedAt: date)
-      modelContext.insert(entity)
     }
-    try updateMembers(members, of: entity, at: date, eventID: eventID)
-    entity.membershipStateUpdatedAt = date
-    entity.membershipStateEventID = eventID
+    // Save unrelated changes first so rollback only affects this snapshot update.
     try modelContext.save()
-    return true
+    do {
+      let entity: SessionEntity
+      if let existing {
+        let latest = max(existing.updatedAt, date)
+        if !name.isEmpty, name != existing.name {
+          try existing.updateName(name, updatedAt: latest)
+        } else {
+          existing.updatedAt = latest
+        }
+        entity = existing
+      } else {
+        entity = try SessionEntity(
+          ownerPubkey: owner, sessionID: id, name: name, createdByPubkey: params.createdByPubkey,
+          createdAt: date, updatedAt: date)
+        modelContext.insert(entity)
+      }
+      try updateMembers(members, of: entity, at: date, eventID: eventID)
+      entity.membershipStateUpdatedAt = date
+      entity.membershipStateEventID = eventID
+      try modelContext.save()
+      return true
+    } catch {
+      modelContext.rollback()
+      throw error
+    }
   }
 
   private func updateMembers(

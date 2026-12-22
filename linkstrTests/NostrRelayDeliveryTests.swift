@@ -1,3 +1,4 @@
+import Network
 import NostrSDK
 import XCTest
 
@@ -25,7 +26,11 @@ final class NostrRelayDeliveryTests: XCTestCase {
     service.onRelayStatus?(normalized, .connected, nil)
     XCTAssertEqual(statuses[saved], .connected)
 
-    // Relays that drop before finishing history don't end the initial restore.
+    // Relays that drop before finishing DM history don't end the initial restore, even if preferences finish.
+    service.activeBackfillStates["preferences"] = .init(
+      kind: .preferences, relayURL: normalized, page: RelayHistoryPage()
+    )
+    service.handleBackfillEOSE(relayURL: normalized, subscriptionID: "preferences")
     service.cancelHistory(relayURL: normalized)
     service.cancelHistory(relayURL: other)
     service.notifyInitialBackfillCompletionIfNeeded()
@@ -41,10 +46,19 @@ final class NostrRelayDeliveryTests: XCTestCase {
     let relay = try Relay(url: XCTUnwrap(URL(string: "ws://127.0.0.1:1")))
     service.relayPool = RelayPool(relays: [relay])
     defer { service.stop() }
+    let relayURL = relay.url.absoluteString
+    let secondRelayURL = "ws://127.0.0.1:2"
+    service.beginFollowListQuery(relayURLs: [relayURL, secondRelayURL])
+    let followSubID = service.followListSubscriptionID
     let receiver = service.makeRelayReceiver()
-    for (id, reason) in [("auth", "auth-required: sign in"), ("other", "error: shutting down")] {
-      service.activeBackfillStates[id] = .init(
-        kind: .recipient, relayURL: relay.url.absoluteString, page: RelayHistoryPage())
+    for (id, reason) in [
+      ("auth", "auth-required: sign in"), ("other", "error: shutting down"),
+      (followSubID, "auth-required: sign in")
+    ] {
+      if id != followSubID {
+        service.activeBackfillStates[id] = .init(
+          kind: .recipient, relayURL: relayURL, page: RelayHistoryPage())
+      }
       let closed = try JSONDecoder().decode(RelayResponse.self, from: Data(#"["CLOSED","\#(id)","\#(reason)"]"#.utf8))
       receiver.relay(relay, didReceive: closed)
     }
@@ -52,6 +66,10 @@ final class NostrRelayDeliveryTests: XCTestCase {
     service.startReceiving(from: receiver)
     await service.receiveTask?.value
     XCTAssertEqual(Array(service.activeBackfillStates.keys), ["auth"])
+    XCTAssertEqual(service.contactListLoadState, .loading)
+    service.completeFollowListQuery(relayURL: relayURL, subscriptionID: followSubID)
+    service.completeFollowListQuery(relayURL: secondRelayURL, subscriptionID: followSubID)
+    XCTAssertEqual(service.contactListLoadState, .ready)
   }
 
   func testHistoryStaysOrderedWithoutDelayingSendAcknowledgments() async throws {
@@ -70,14 +88,18 @@ final class NostrRelayDeliveryTests: XCTestCase {
     var acknowledgedAt: Int?
     let acknowledgment = try JSONDecoder().decode(
       RelayResponse.self, from: Data(#"["OK","send",false,"restricted: read only"]"#.utf8))
-    service.onRelayStatus = { _, status, _ in
+    service.onRelayStatus = { _, status, message in
       switch status {
       case .readOnly:
-        acknowledgedAt = delivered.count
+        if message?.contains("history") == true {
+          // The next page can't start on a disconnected relay, so history ends incomplete while staying read-only.
+          finished.append(delivered)
+          receiver.finish()
+        } else {
+          acknowledgedAt = delivered.count
+        }
       case .connected:
-        // The next page can't start on a disconnected relay, so history ends incomplete.
-        finished.append(delivered)
-        receiver.finish()
+        XCTFail("incomplete history must not overwrite read-only relay status")
       default:
         break
       }
@@ -141,9 +163,133 @@ final class NostrRelayDeliveryTests: XCTestCase {
     XCTAssertEqual(delivered, [1, 2, 1])
   }
 
+  func testCancelledPublishFailsImmediatelyWithoutLeavingPendingState() async throws {
+    let relayServer = try await SilentWebSocketRelay.start()
+    defer { relayServer.stop() }
+    let service = NostrDMService()
+    defer { service.stop() }
+    let owner = try XCTUnwrap(Keypair())
+    let connected = expectation(description: "loopback relay connected")
+    connected.assertForOverFulfill = false
+    service.start(
+      keypair: owner,
+      relayURLs: [relayServer.urlString],
+      onIncoming: { _ in },
+      onRelayStatus: { _, status, _ in
+        if status == .connected { connected.fulfill() }
+      }
+    )
+    await fulfillment(of: [connected], timeout: 5)
+
+    let event = try wrappedPost(timestamp: 1, owner: owner, service: service)
+
+    // Pre-cancelled task fails immediately without registering a batch.
+    let preCancelled = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await service.publishEventsAwaitingRelayAcceptance([event], timeoutSeconds: 30)
+    }
+    do {
+      _ = try await preCancelled.value
+      XCTFail("pre-cancelled publish must throw CancellationError")
+    } catch is CancellationError {}
+    XCTAssertTrue(service.pendingPublishContinuations.isEmpty)
+    XCTAssertTrue(service.pendingPublishBatchTimeoutTasks.isEmpty)
+
+    // In-flight task registers a batch and cleans up promptly via onCancel.
+    let startedAt = Date.now
+    let inFlight = Task {
+      try await service.publishEventsAwaitingRelayAcceptance([event], timeoutSeconds: 30)
+    }
+    let registerDeadline = Date(timeIntervalSinceNow: 2)
+    while service.pendingPublishContinuations.isEmpty, Date.now < registerDeadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(service.pendingPublishContinuations.count, 1)
+    XCTAssertEqual(service.pendingPublishBatchTimeoutTasks.count, 1)
+
+    inFlight.cancel()
+    do {
+      _ = try await inFlight.value
+      XCTFail("cancelled in-flight publish must throw CancellationError")
+    } catch is CancellationError {}
+
+    XCTAssertLessThan(Date.now.timeIntervalSince(startedAt), 5)
+    XCTAssertTrue(service.pendingPublishContinuations.isEmpty)
+    XCTAssertTrue(service.pendingPublishBatchTimeoutTasks.isEmpty)
+    XCTAssertTrue(service.publishAckTracker.cancelAll().isEmpty)
+  }
+
   private func wrappedPost(timestamp: Int64, owner: Keypair, service: NostrDMService) throws -> GiftWrapEvent {
     let payload = NostrEventTestSupport.payload(.root, members: [], timestamp: timestamp)
     let rumor = try NostrEventTestSupport.rumor(payload, author: owner.publicKey)
     return try service.giftWrap(withRumor: rumor, toRecipient: owner.publicKey, signedBy: owner)
+  }
+}
+
+private final class SilentWebSocketRelay: @unchecked Sendable {
+  private(set) var urlString = ""
+  private let listener: NWListener
+  private let queue = DispatchQueue(label: "linkstrTests.SilentWebSocketRelay")
+  private let lock = NSLock()
+  private var connections: [NWConnection] = []
+
+  private init(listener: NWListener) {
+    self.listener = listener
+  }
+
+  static func start() async throws -> SilentWebSocketRelay {
+    let parameters = NWParameters.tcp
+    parameters.defaultProtocolStack.applicationProtocols.insert(NWProtocolWebSocket.Options(), at: 0)
+    parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+    let listener = try NWListener(using: parameters)
+    let relay = SilentWebSocketRelay(listener: listener)
+    listener.newConnectionHandler = { [weak relay] connection in
+      relay?.accept(connection)
+    }
+    let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+      var didResume = false
+      listener.stateUpdateHandler = { state in
+        guard !didResume else { return }
+        switch state {
+        case .ready:
+          if let rawPort = listener.port?.rawValue {
+            didResume = true
+            continuation.resume(returning: rawPort)
+          }
+        case .failed(let error):
+          didResume = true
+          continuation.resume(throwing: error)
+        default:
+          break
+        }
+      }
+      listener.start(queue: relay.queue)
+    }
+
+    relay.urlString = "ws://127.0.0.1:\(port)"
+    return relay
+  }
+
+  private func accept(_ connection: NWConnection) {
+    lock.withLock { connections.append(connection) }
+    connection.start(queue: queue)
+    drainMessages(on: connection)
+  }
+
+  private func drainMessages(on connection: NWConnection) {
+    connection.receiveMessage { [weak self] _, _, _, error in
+      guard error == nil else { return }
+      self?.drainMessages(on: connection)
+    }
+  }
+
+  func stop() {
+    listener.cancel()
+    let active = lock.withLock {
+      let current = connections
+      connections.removeAll()
+      return current
+    }
+    active.forEach { $0.cancel() }
   }
 }

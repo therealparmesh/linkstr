@@ -308,4 +308,49 @@ extension AppSessionIngestTests {
     XCTAssertFalse(
       activeMembers.contains(where: { $0.memberPubkey == loserPubkey }))
   }
+
+  func testHistoricalPostBeforeMemberAdditionReplaysAndUnauthorizedHistoricalPostDiscards() throws {
+    let (session, container) = try makeSession()
+    try session.identityService.createNewIdentity()
+    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    let creator = try TestKeyMaterialFactory.makePubkeyHex()
+    let peer = try TestKeyMaterialFactory.makePubkeyHex()
+    let stranger = try TestKeyMaterialFactory.makePubkeyHex()
+    let sessionID = "session-historical-readd-order"
+
+    ingestSessionCreate(
+      session,
+      IngestOp(id: "create", sender: creator, time: 100, sessionID: sessionID),
+      name: "Backfill Order",
+      members: [creator, owner],
+      source: .historical
+    )
+    ingestRoot(
+      session,
+      IngestOp(id: "peer-post", sender: peer, time: 250, sessionID: sessionID),
+      url: "https://example.com/peer-post",
+      source: .historical
+    )
+    ingestRoot(
+      session,
+      IngestOp(id: "stranger-post", sender: stranger, time: 260, sessionID: sessionID),
+      url: "https://example.com/stranger-post",
+      source: .historical
+    )
+    XCTAssertTrue(try fetchMessages(in: container.mainContext).isEmpty)
+    XCTAssertEqual(Set(session.pendingIncomingMessages.map(\.eventID)), ["peer-post", "stranger-post"])
+
+    ingestSessionMembers(
+      session,
+      IngestOp(id: "add-peer", sender: creator, time: 200, sessionID: sessionID),
+      members: [creator, owner, peer],
+      source: .historical
+    )
+    XCTAssertEqual(try fetchMessages(in: container.mainContext).map(\.eventID), ["peer-post"])
+    XCTAssertEqual(session.pendingIncomingMessages.map(\.eventID), ["stranger-post"])
+
+    session.finishInitialHistoricalRestore()
+    XCTAssertTrue(session.pendingIncomingMessages.isEmpty)
+    XCTAssertEqual(try fetchMessages(in: container.mainContext).map(\.eventID), ["peer-post"])
+  }
 }

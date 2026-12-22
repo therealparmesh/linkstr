@@ -99,25 +99,27 @@ extension SessionMessageStore {
         return existing.lastEventID == normalizedEventID && existing.updatedAt == params.updatedAt
           && existing.isActive == params.isActive
       }
+      let previous = (existing.isActive, existing.updatedAt, existing.lastEventID)
       existing.isActive = params.isActive
       existing.updatedAt = params.updatedAt
       existing.lastEventID = normalizedEventID
-      try modelContext.save()
+      do { try modelContext.save() } catch {
+        (existing.isActive, existing.updatedAt, existing.lastEventID) = previous
+        throw error
+      }
       return true
     }
 
     let reaction = try SessionReactionEntity(
-      ownerPubkey: params.ownerPubkey,
-      sessionID: params.sessionID,
-      postID: params.postID,
-      emoji: normalizedEmoji,
-      senderPubkey: normalizedSenderPubkey,
-      isActive: params.isActive,
-      updatedAt: params.updatedAt,
-      eventID: normalizedEventID
+      ownerPubkey: params.ownerPubkey, sessionID: params.sessionID, postID: params.postID,
+      emoji: normalizedEmoji, senderPubkey: normalizedSenderPubkey, isActive: params.isActive,
+      updatedAt: params.updatedAt, eventID: normalizedEventID
     )
     modelContext.insert(reaction)
-    try modelContext.save()
+    do { try modelContext.save() } catch {
+      modelContext.delete(reaction)
+      throw error
+    }
     return true
   }
 

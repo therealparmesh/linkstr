@@ -58,7 +58,7 @@ extension AppSession {
           source: source
         )
       else {
-        if source == .live, session.membershipStateUpdatedAt.map({ $0 <= timestamp }) != false {
+        if session.membershipStateUpdatedAt.map({ $0 <= timestamp }) != false {
           return .pending
         }
         return .ignored

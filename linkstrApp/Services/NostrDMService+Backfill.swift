@@ -62,9 +62,10 @@ extension NostrDMService {
       return
     }
     if case .incomplete = completion {
-      onRelayStatus?(state.relayURL, .connected, "couldn't finish loading relay history. reconnect to try again.")
+      let status: RelayHealthStatus = readOnlyRelays.contains(state.relayURL) ? .readOnly : .connected
+      onRelayStatus?(state.relayURL, status, "couldn't finish loading relay history. reconnect to try again.")
     }
-    if case .finished = completion { didLoadHistory = true }
+    if state.kind == .recipient, case .finished = completion { didLoadHistory = true }
     if !activeBackfillStates.values.contains(where: { $0.relayURL == state.relayURL }) {
       settledHistoryRelays.insert(state.relayURL)
     }

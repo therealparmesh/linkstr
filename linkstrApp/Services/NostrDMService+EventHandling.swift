@@ -16,6 +16,7 @@ extension NostrDMService {
       pendingAuthenticationEvents[event.id] = relayURL
       relay.send(request: "[\"AUTH\",\(request)]")
     } catch {
+      readOnlyRelays.insert(relayURL)
       onRelayStatus?(relayURL, .readOnly, error.localizedDescription)
     }
   }
@@ -193,12 +194,14 @@ extension NostrDMService {
     let relayURL = relay.url.absoluteString
     switch state {
     case .connected:
+      readOnlyRelays.remove(relayURL)
       onRelayStatus?(relayURL, .connected, nil)
       installSubscriptions(on: relay)
       if let relayPool { contactDiscovery?.connect(relayPool, receiver: relayReceiver) }
     case .connecting:
       onRelayStatus?(relayURL, .connecting, nil)
     case .notConnected:
+      readOnlyRelays.remove(relayURL)
       completeFollowListQuery(relayURL: relayURL, subscriptionID: followListSubscriptionID, failed: true)
       contactDiscovery?.relayDisconnected(relayURL)
       cancelHistory(relayURL: relayURL)
@@ -207,6 +210,7 @@ extension NostrDMService {
       onRelayStatus?(relayURL, .disconnected, nil)
       scheduleReconnect()
     case .error(let error):
+      readOnlyRelays.remove(relayURL)
       completeFollowListQuery(relayURL: relayURL, subscriptionID: followListSubscriptionID, failed: true)
       contactDiscovery?.relayDisconnected(relayURL)
       cancelHistory(relayURL: relayURL)
@@ -277,8 +281,9 @@ extension NostrDMService {
         completeProfileQuery(relayURL: relayURL, subscriptionID: subscriptionID)
       }
     case .closed(let subscriptionID, let message):
-      // NIP-42: history restarts after authentication. The history deadline still applies.
-      if message.prefix != .authRequired { finishBackfill(subscriptionID: subscriptionID, failed: true) }
+      // NIP-42: subscriptions restart after authentication; existing timeouts still apply.
+      guard message.prefix != .authRequired else { break }
+      finishBackfill(subscriptionID: subscriptionID, failed: true)
       completeFollowListQuery(relayURL: relayURL, subscriptionID: subscriptionID, failed: true)
       contactDiscovery?.complete(relayURL: relayURL, subscriptionID: subscriptionID, failed: true)
       completeProfileQuery(relayURL: relayURL, subscriptionID: subscriptionID, failed: true)
@@ -295,6 +300,7 @@ extension NostrDMService {
     if pendingAuthenticationEvents[eventID] == relayURL {
       pendingAuthenticationEvents.removeValue(forKey: eventID)
       if success {
+        readOnlyRelays.remove(relayURL)
         onRelayStatus?(relayURL, .connected, nil)
         if let relay = relayPool?.relays.first(where: { $0.url.absoluteString == relayURL }) {
           installSubscriptions(on: relay)
@@ -304,6 +310,7 @@ extension NostrDMService {
       return
     }
     if !success, message.prefix == .authRequired || message.prefix == .restricted {
+      readOnlyRelays.insert(relayURL)
       onRelayStatus?(relayURL, .readOnly, message.message)
     }
     handlePublishAck(relayURL: relayURL, eventID: eventID, success: success, message: message.message)

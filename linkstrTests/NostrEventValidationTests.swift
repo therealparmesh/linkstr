@@ -219,11 +219,12 @@ final class NostrEventValidationTests: XCTestCase {
     XCTAssertEqual(received.count, 1)
   }
 
-  func testFailedProfileRelayDoesNotDiscardOtherRelayResponses() {
+  func testFailedProfileRelayDoesNotDiscardOtherRelayResponses() throws {
     let service = NostrDMService()
     let requestID = UUID()
+    let filter = try XCTUnwrap(Filter(kinds: [EventKind.metadata.rawValue]))
     service.profileQueries["query"] = NostrDMService.ProfileQuery(
-      requestID: requestID, expectedRelays: ["first", "second"])
+      requestID: requestID, filter: filter, expectedRelays: ["first", "second"])
     var completion: Bool?
     service.onProfileLookupComplete = { completedID, completed in
       XCTAssertEqual(completedID, requestID)

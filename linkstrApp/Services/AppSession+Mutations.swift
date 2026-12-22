@@ -238,11 +238,40 @@ extension AppSession {
       return false
     }
     let timestamp = Date(timeIntervalSince1970: TimeInterval(draft.payload.timestamp))
+    if try saveSentRootPost(draft, receipt: receipt, session: session, timestamp: timestamp) {
+      return true
+    }
+    if !pendingIncomingMessages.isEmpty {
+      drainPendingIncomingMessagesIfNeeded()
+      // Another device can delete the post before our relay confirms the send.
+      guard try messageStore.rootPost(ownerPubkey: owner, sessionID: sessionID, rootID: postID) != nil else {
+        composeError = "this post is no longer available."
+        return false
+      }
+    }
+    return true
+  }
+
+  /// Returns true when updating an existing echoed root post; false when inserting a new post.
+  private func saveSentRootPost(
+    _ draft: RootPostDraft, receipt: SentPayloadReceipt, session: SessionEntity, timestamp: Date
+  ) throws -> Bool {
+    let owner = draft.ownerPubkey
+    let postID = receipt.rumorEventID
+    let sessionID = draft.payload.conversationID
+    let previousUpdatedAt = session.updatedAt
     session.updatedAt = max(session.updatedAt, timestamp)
     if let existing = try messageStore.rootPost(ownerPubkey: owner, sessionID: sessionID, rootID: postID) {
+      let previousStorage = existing.publishedTransportEventIDsStorage
       existing.appendPublishedTransportEventIDs(receipt.publishedEventIDs)
-      try modelContext.save()
-      return true
+      do {
+        try modelContext.save()
+        return true
+      } catch {
+        existing.publishedTransportEventIDsStorage = previousStorage
+        session.updatedAt = previousUpdatedAt
+        throw error
+      }
     }
     let message = try SessionMessageEntity(
       eventID: postID,
@@ -259,16 +288,13 @@ extension AppSession {
       linkType: URLClassifier.classify(draft.normalizedURL),
       publishedTransportEventIDs: receipt.publishedEventIDs
     )
-    try messageStore.insert(message)
-    if !pendingIncomingMessages.isEmpty {
-      drainPendingIncomingMessagesIfNeeded()
-      // Another device can delete the post before our relay confirms the send.
-      guard try messageStore.rootPost(ownerPubkey: owner, sessionID: sessionID, rootID: postID) != nil else {
-        composeError = "this post is no longer available."
-        return false
-      }
+    do {
+      try messageStore.insert(message)
+      return false
+    } catch {
+      session.updatedAt = previousUpdatedAt
+      throw error
     }
-    return true
   }
 
   private func persistRootDeletion(_ draft: RootDeletionDraft, eventID: String) throws {
