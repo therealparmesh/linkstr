@@ -303,6 +303,7 @@ private extension SettingsView {
       return
     }
     guard !isDeletingAccount else { return }
+    UINotificationFeedbackGenerator().notificationOccurred(.warning)
     isDeletingAccount = true
     Task { @MainActor in
       await session.deleteAccountAwaitingRelay()

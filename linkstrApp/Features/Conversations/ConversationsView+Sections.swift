@@ -243,13 +243,10 @@ extension SessionPostsView {
               postPendingNoteEdit = row.post
             }
           }
-          Button(role: .destructive) {
+          Button("delete post", systemImage: "trash", role: .destructive) {
             confirmTimelinePostDeletion(row.post)
-          } label: {
-            Label("delete post", systemImage: "trash")
           }
         }
-        .accessibilityHint("long press for post actions.")
         .accessibilityActions {
           if canShareLinks {
             Button(noteActionTitle) {
@@ -265,7 +262,6 @@ extension SessionPostsView {
 
   private func confirmTimelinePostDeletion(_ post: SessionMessageEntity) {
     guard !isDeletingPost else { return }
-    UINotificationFeedbackGenerator().notificationOccurred(.warning)
     postPendingDelete = post
   }
 }

@@ -104,7 +104,7 @@ struct ShareMediaSaveView: View {
           switch result {
           case .exported:
             status = .saved("files")
-            triggerSuccessHaptic()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
             deepLinkHandler.clearMediaSaveDraft(matching: draft)
           case .cancelled:
             status = .ready
@@ -198,18 +198,12 @@ struct ShareMediaSaveView: View {
       try await target.saveToPhotos()
       guard !Task.isCancelled, deepLinkHandler.isCurrentMediaSaveDraft(draft) else { return }
       status = .saved("photos")
-      triggerSuccessHaptic()
+      UINotificationFeedbackGenerator().notificationOccurred(.success)
       deepLinkHandler.clearMediaSaveDraft(matching: draft)
     } catch {
       guard !Task.isCancelled, deepLinkHandler.isCurrentMediaSaveDraft(draft) else { return }
       status = .failed(PhotoSaveError.message(for: error))
     }
-  }
-
-  private func triggerSuccessHaptic() {
-    let haptic = UINotificationFeedbackGenerator()
-    haptic.prepare()
-    haptic.notificationOccurred(.success)
   }
 }
 
