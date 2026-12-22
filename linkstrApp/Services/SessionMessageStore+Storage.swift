@@ -62,13 +62,16 @@ extension SessionMessageStore {
     for message in messages {
       let currentThumbnailPath = ManagedLocalFileScope.shared.normalizedManagedPath(
         message.thumbnailURL)
-      let hadCachedMetadata = message.encryptedMetadataTitle != nil || message.encryptedThumbnailURL != nil
+      let hadCachedMetadata =
+        message.encryptedMetadataTitle != nil
+        || message.encryptedThumbnailURL != nil
+        || message.metadataPreviewVersion != nil
       guard hadCachedMetadata else { continue }
 
       if let currentThumbnailPath {
         clearedThumbnailURLs.insert(URL(fileURLWithPath: currentThumbnailPath))
       }
-      try message.setMetadata(title: nil, thumbnailURL: nil)
+      try message.setMetadata(title: nil, thumbnailURL: nil, previewVersion: nil)
       didChange = true
     }
 

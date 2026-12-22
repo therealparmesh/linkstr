@@ -31,6 +31,7 @@ final class SessionMessageEntity {
   var linkTypeRaw: String
   var encryptedThumbnailURL: String?
   var encryptedMetadataTitle: String?
+  var metadataPreviewVersion: Int?
   var cachedMediaPath: String?
   var cachedMediaSourceURL: String?
   var publishedTransportEventIDsStorage: String?
@@ -118,6 +119,7 @@ final class SessionMessageEntity {
     linkType: LinkType,
     thumbnailURL: String? = nil,
     metadataTitle: String? = nil,
+    metadataPreviewVersion: Int? = nil,
     cachedMediaPath: String? = nil,
     cachedMediaSourceURL: String? = nil,
     publishedTransportEventIDs: [String] = []
@@ -151,6 +153,7 @@ final class SessionMessageEntity {
       try crypto.encryptString(thumbnailURL, ownerPubkey: ownerPubkey)
     self.encryptedMetadataTitle =
       try crypto.encryptString(metadataTitle, ownerPubkey: ownerPubkey)
+    self.metadataPreviewVersion = metadataPreviewVersion
     self.cachedMediaPath = cachedMediaPath
     self.cachedMediaSourceURL = cachedMediaSourceURL
     self.publishedTransportEventIDsStorage =
@@ -168,9 +171,14 @@ final class SessionMessageEntity {
     _note = nil
   }
 
-  func setMetadata(title: String?, thumbnailURL: String?) throws {
+  func setMetadata(
+    title: String?,
+    thumbnailURL: String?,
+    previewVersion: Int? = nil
+  ) throws {
     let previousEncryptedTitle = encryptedMetadataTitle
     let previousEncryptedThumbnailURL = encryptedThumbnailURL
+    let previousPreviewVersion = metadataPreviewVersion
     do {
       encryptedMetadataTitle = try LocalDataCrypto.shared.encryptString(
         title, ownerPubkey: ownerPubkey)
@@ -178,11 +186,13 @@ final class SessionMessageEntity {
         thumbnailURL,
         ownerPubkey: ownerPubkey
       )
+      metadataPreviewVersion = previewVersion
       _metadataTitle = nil
       _thumbnailURL = nil
     } catch {
       encryptedMetadataTitle = previousEncryptedTitle
       encryptedThumbnailURL = previousEncryptedThumbnailURL
+      metadataPreviewVersion = previousPreviewVersion
       throw error
     }
   }

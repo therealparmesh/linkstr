@@ -19,27 +19,41 @@ actor SocialPostResolutionService {
     maximumCachedValueCount: CacheLimits.maximumEntryCount,
     shouldCache: { $0.bodyText != nil || $0.authorName != nil }
   )
+  private var resolvedCacheKeys: [URL: PostID] = [:]
 
   func preview(for sourceURL: URL) async -> SocialPostPreview? {
     let linkType = URLClassifier.classify(sourceURL)
     if linkType == .telegram { return await TelegramPost.load(sourceURL)?.preview }
-    guard let cacheKey = cacheKey(for: sourceURL, linkType: linkType) else { return nil }
+    let resolvedURL: URL
+    if linkType == .tiktok, SocialURLHeuristics.isTikTokShortURL(sourceURL) {
+      resolvedURL = await URLCanonicalizationService.shared.canonicalPlaybackURL(for: sourceURL)
+    } else {
+      resolvedURL = sourceURL
+    }
+    guard let cacheKey = cacheKey(for: resolvedURL, linkType: linkType) else { return nil }
+    if resolvedURL != sourceURL {
+      if resolvedCacheKeys.count >= CacheLimits.maximumEntryCount {
+        resolvedCacheKeys.removeAll(keepingCapacity: true)
+      }
+      resolvedCacheKeys[sourceURL] = cacheKey
+    }
 
     return await requests.value(for: cacheKey) {
       switch cacheKey {
       case .instagram:
-        return await self.fetchInstagramPreview(for: sourceURL)
-      case .tiktok:
-        return await self.fetchTikTokPreview(for: sourceURL)
+        return await self.fetchInstagramPreview(for: resolvedURL)
+      case .tiktok(let postID):
+        return await self.fetchTikTokPreview(for: resolvedURL, postID: postID)
       case .facebook:
-        return await self.fetchFacebookPreview(for: sourceURL)
+        return await self.fetchFacebookPreview(for: resolvedURL)
       }
     }
   }
 
   func invalidate(for sourceURL: URL) async {
     let linkType = URLClassifier.classify(sourceURL)
-    guard let cacheKey = cacheKey(for: sourceURL, linkType: linkType) else { return }
+    let resolvedKey = resolvedCacheKeys.removeValue(forKey: sourceURL)
+    guard let cacheKey = cacheKey(for: sourceURL, linkType: linkType) ?? resolvedKey else { return }
     await requests.invalidate(cacheKey)
   }
 
@@ -79,35 +93,30 @@ actor SocialPostResolutionService {
 
   // MARK: - TikTok
 
-  private func fetchTikTokPreview(for sourceURL: URL) async -> SocialPostPreview? {
-    guard let postID = SocialURLHeuristics.tikTokPostID(from: sourceURL) else { return nil }
-
+  nonisolated static func tikTokPreviewPageURL(for sourceURL: URL, postID: String) -> URL {
+    let parts = SocialURLHeuristics.normalizedPathComponents(for: sourceURL)
+    if parts.contains("video") || parts.contains("photo"),
+      let canonical = URLCanonicalizationService.canonicalTikTokPostURL(from: sourceURL)
+    {
+      return canonical
+    }
     let route = SocialURLHeuristics.isTikTokPhotoURL(sourceURL) ? "photo" : "video"
-    let canonicalURLString = "https://www.tiktok.com/@_/\(route)/\(postID)"
-    guard var components = URLComponents(string: "https://www.tiktok.com/oembed") else {
-      return nil
-    }
-    components.queryItems = [URLQueryItem(name: "url", value: canonicalURLString)]
-    guard let endpoint = components.url else { return nil }
+    return URL(string: "https://www.tiktok.com/@_/\(route)/\(postID)") ?? sourceURL
+  }
 
-    var request = URLRequest(url: endpoint)
-    request.httpMethod = "GET"
-    request.timeoutInterval = SocialVideoTimingDefaults.requestTimeout
-    request.setValue(SocialVideoExtractionService.desktopUserAgent, forHTTPHeaderField: "User-Agent")
-    request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-    do {
-      let (data, response) = try await URLSession.shared.data(for: request)
-      guard let httpResponse = response as? HTTPURLResponse,
-        (200..<300).contains(httpResponse.statusCode),
-        !data.isEmpty,
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-      else { return nil }
-
-      return SocialPostHTMLParser.tikTokPreview(from: json)
-    } catch {
-      return nil
-    }
+  private func fetchTikTokPreview(for sourceURL: URL, postID: String) async -> SocialPostPreview? {
+    let pageURL = Self.tikTokPreviewPageURL(for: sourceURL, postID: postID)
+    guard
+      let page = await SocialMediaPageLoader.load(
+        pageURL,
+        userAgent: SocialVideoExtractionService.mobileUserAgent
+      ),
+      let html = page.html
+    else { return nil }
+    return SocialVideoExtractionService.extractTikTokPostPreview(
+      fromHTML: html,
+      expectedPostID: postID
+    )
   }
 
   /// Whether the given URL's link type supports loading remote post text.

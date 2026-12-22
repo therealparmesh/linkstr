@@ -37,66 +37,39 @@ final class SocialPostParserTests: XCTestCase {
     XCTAssertEqual(preview?.authorName, "Playing God with AGI (@pg_agi_)")
   }
 
-  func testInstagramPreviewFallsBackToOGTitleWhenDescriptionMissing() {
-    let html = """
-      <html><head>
-      <meta property="og:title" content="SomeCreator on Instagram: &quot;Check out this cool thing I made&quot;" />
-      <meta name="twitter:title" content="SomeCreator &#x2022; Instagram reel" />
-      </head></html>
-      """
-
-    let preview = SocialPostHTMLParser.instagramPreview(from: html)
-
-    XCTAssertEqual(preview?.bodyText, "Check out this cool thing I made")
-    XCTAssertEqual(preview?.authorName, "SomeCreator")
-  }
-
-  func testInstagramPreviewExtractsAuthorFromTwitterTitle() {
-    let html = """
-      <html><head>
-      <meta name="twitter:title" content="NASA Artemis (&#064;nasaartemis) &#x2022; Instagram reel" />
-      </head></html>
-      """
-
-    let preview = SocialPostHTMLParser.instagramPreview(from: html)
-
-    XCTAssertNil(preview?.bodyText)
-    XCTAssertEqual(preview?.authorName, "NASA Artemis (@nasaartemis)")
-  }
-
-  func testInstagramPreviewExtractsAuthorFromOGTitleWhenTwitterTitleMissing() {
-    let html = """
-      <html><head>
-      <meta property="og:title" content="STV News on Instagram: &quot;A long reel caption&quot;" />
-      <meta property="og:description" content="397K likes, 22K comments - stvnews \
-      on July 6, 2026: &quot;A long reel caption&quot;. " />
-      </head></html>
-      """
-
-    let preview = SocialPostHTMLParser.instagramPreview(from: html)
-
-    XCTAssertEqual(preview?.authorName, "STV News")
-    XCTAssertEqual(preview?.bodyText, "A long reel caption")
-  }
-
-  func testInstagramPreviewStripsVariousInstagramSuffixes() {
-    let suffixes = [
-      " • Instagram reel",
-      " • Instagram photo",
-      " • Instagram video",
-      " • Instagram"
+  func testInstagramPreviewSplitsAuthorLanguageAgnosticallyAndIgnoresOGTitle() {
+    let cases: [(title: String, expectedAuthor: String)] = [
+      ("Creator • Vídeo de Instagram", "Creator"),
+      ("Creator • Foto de Instagram", "Creator"),
+      ("Creator • Publication Instagram", "Creator"),
+      ("NASA Artemis (&#064;nasaartemis) &#x2022; Instagram reel", "NASA Artemis (@nasaartemis)"),
+      ("SoloCreator", "SoloCreator")
     ]
 
-    for suffix in suffixes {
-      let html = """
-        <html><head>
-        <meta name="twitter:title" content="TestUser\(suffix)" />
-        </head></html>
-        """
-
+    for (title, expectedAuthor) in cases {
+      let html = #"<meta name="twitter:title" content="\#(title)" />"#
       let preview = SocialPostHTMLParser.instagramPreview(from: html)
-      XCTAssertEqual(preview?.authorName, "TestUser", "Failed to strip suffix: \(suffix)")
+      XCTAssertEqual(preview?.authorName, expectedAuthor, title)
+      XCTAssertNil(preview?.bodyText, title)
     }
+
+    let localizedHTML = """
+      <html><head>
+      <meta property="og:description" content="12 mil curtidas, 40 comentários - criador em 9 de março: \
+      &quot;Olá mundo&quot;. " />
+      <meta name="twitter:title" content="Criador • Vídeo de Instagram" />
+      </head></html>
+      """
+    let localized = SocialPostHTMLParser.instagramPreview(from: localizedHTML)
+    XCTAssertEqual(localized?.authorName, "Criador")
+    XCTAssertEqual(localized?.bodyText, "Olá mundo")
+
+    let ogTitleOnlyHTML = """
+      <html><head>
+      <meta property="og:title" content="SomeCreator on Instagram: &quot;Ignored English prefix&quot;" />
+      </head></html>
+      """
+    XCTAssertNil(SocialPostHTMLParser.instagramPreview(from: ogTitleOnlyHTML))
   }
 
   func testInstagramMediaKindDetectsOpenGraphVideo() {
@@ -222,17 +195,6 @@ final class SocialPostParserTests: XCTestCase {
 
     let preview = SocialPostHTMLParser.instagramPreview(from: html)
     XCTAssertEqual(preview?.bodyText, "Hello world")
-  }
-
-  func testInstagramPreviewExtractsBodyFromTitleCaseInsensitively() {
-    let html = """
-      <html><head>
-      <meta property="og:title" content="Creator ON INSTAGRAM: &quot;hello&quot;" />
-      </head></html>
-      """
-
-    let preview = SocialPostHTMLParser.instagramPreview(from: html)
-    XCTAssertEqual(preview?.bodyText, "hello")
   }
 }
 

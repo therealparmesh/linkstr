@@ -16,7 +16,7 @@ extension AppSessionAccountAndStorageTests {
     for (index, thumbnail) in ["https://example.com/preview.jpg", unmanaged.path].enumerated() {
       let post = try makeMessage(
         eventID: "thumbnail-only-\(index)", conversationID: "session", senderPubkey: owner, ownerPubkey: owner)
-      try post.setMetadata(title: nil, thumbnailURL: thumbnail)
+      try post.setMetadata(title: nil, thumbnailURL: thumbnail, previewVersion: 2)
       container.mainContext.insert(post)
     }
     try container.mainContext.save()
@@ -28,7 +28,9 @@ extension AppSessionAccountAndStorageTests {
     XCTAssertEqual(cleared?.hasPreviews, false)
     let posts = try fetchMessages(in: container.mainContext)
     XCTAssertEqual(posts.count, 2)
-    XCTAssertTrue(posts.allSatisfy { $0.thumbnailURL == nil && $0.metadataTitle == nil })
+    XCTAssertTrue(
+      posts.allSatisfy { $0.thumbnailURL == nil && $0.metadataTitle == nil && $0.metadataPreviewVersion == nil }
+    )
     XCTAssertTrue(FileManager.default.fileExists(atPath: unmanaged.path))
   }
 

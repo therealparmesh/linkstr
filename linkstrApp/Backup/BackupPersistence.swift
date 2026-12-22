@@ -12,6 +12,7 @@ extension LinkstrBackup {
   private struct CachedPost {
     let thumbnail: String?
     let title: String?
+    let previewVersion: Int?
     let path: String?
     let source: String?
     let type: String
@@ -19,6 +20,7 @@ extension LinkstrBackup {
     init(_ row: SessionMessageEntity) {
       thumbnail = row.encryptedThumbnailURL
       title = row.encryptedMetadataTitle
+      previewVersion = row.metadataPreviewVersion
       path = row.cachedMediaPath
       source = row.cachedMediaSourceURL
       type = row.linkTypeRaw
@@ -85,6 +87,7 @@ extension LinkstrBackup {
       if let cached {
         row.encryptedThumbnailURL = cached.thumbnail
         row.encryptedMetadataTitle = cached.title
+        row.metadataPreviewVersion = cached.previewVersion
         row.cachedMediaPath = cached.path
         row.cachedMediaSourceURL = cached.source
         row.linkTypeRaw = cached.type

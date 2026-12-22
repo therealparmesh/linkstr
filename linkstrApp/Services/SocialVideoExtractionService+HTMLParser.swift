@@ -49,21 +49,6 @@ enum SocialPostHTMLParser {
     return .unknown
   }
 
-  static func tikTokPreview(from json: [String: Any]) -> SocialPostPreview? {
-    let title = normalizedText(json["title"] as? String)
-    let authorName = normalizedText(json["author_name"] as? String)
-    let imageURL: URL?
-    if let raw = normalizedText(json["thumbnail_url"] as? String),
-      raw.lowercased().hasPrefix("https://")
-    {
-      imageURL = URL(string: raw)
-    } else {
-      imageURL = nil
-    }
-    guard title != nil || authorName != nil || imageURL != nil else { return nil }
-    return SocialPostPreview(bodyText: title, authorName: authorName, imageURL: imageURL)
-  }
-
   static func facebookPreview(from html: String) -> SocialPostPreview? {
     let bodyText = facebookBodyText(from: html)
     let authorName = facebookAuthorName(from: html)
@@ -89,44 +74,21 @@ enum SocialPostHTMLParser {
   // MARK: - Instagram HTML parsing
 
   private static func instagramBodyText(from html: String) -> String? {
-    if let ogDescription = extractMetaContent(from: html, property: "og:description") {
-      let cleaned = stripInstagramDescriptionPrefix(ogDescription)
-      if let normalized = normalizedText(cleaned) {
-        return normalized
-      }
+    guard let ogDescription = extractMetaContent(from: html, property: "og:description") else {
+      return nil
     }
-
-    if let ogTitle = extractMetaContent(from: html, property: "og:title") {
-      let cleaned = stripInstagramTitlePrefix(ogTitle)
-      if let normalized = normalizedText(cleaned) {
-        return normalized
-      }
-    }
-
-    return nil
+    return normalizedText(stripInstagramDescriptionPrefix(ogDescription))
   }
 
   private static func instagramAuthorName(from html: String) -> String? {
-    if let twitterTitle = extractMetaContent(from: html, name: "twitter:title") {
-      let cleaned =
-        twitterTitle
-        .replacingOccurrences(of: " • Instagram reel", with: "")
-        .replacingOccurrences(of: " • Instagram photo", with: "")
-        .replacingOccurrences(of: " • Instagram video", with: "")
-        .replacingOccurrences(of: " • Instagram", with: "")
-      return normalizedText(cleaned)
+    guard let twitterTitle = extractMetaContent(from: html, name: "twitter:title") else {
+      return nil
     }
-    if let ogTitle = extractMetaContent(from: html, property: "og:title") {
-      let marker = " on Instagram: "
-      if let range = ogTitle.range(of: marker, options: .caseInsensitive) {
-        return normalizedText(String(ogTitle[..<range.lowerBound]))
-      }
-    }
-    return nil
+    return normalizedText(twitterTitle.components(separatedBy: " • ").first)
   }
 
   private static func stripInstagramDescriptionPrefix(_ text: String) -> String {
-    let quoteColonPatterns = ["\": \"", "\": \u{201c}", ":\u{00a0}\u{201c}", ": \""]
+    let quoteColonPatterns = ["\": \"", "\": \u{201c}", ":\u{00a0}\u{201c}", ": \u{201c}", ": \""]
     for pattern in quoteColonPatterns {
       if let range = text.range(of: pattern) {
         var caption = String(text[range.upperBound...])
@@ -139,23 +101,6 @@ enum SocialPostHTMLParser {
         caption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
         if !caption.isEmpty { return caption }
       }
-    }
-    return text
-  }
-
-  private static func stripInstagramTitlePrefix(_ text: String) -> String {
-    let pattern = " on Instagram: "
-    if let range = text.range(of: pattern, options: .caseInsensitive) {
-      var caption = String(text[range.upperBound...])
-      caption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
-      for (open, close) in [("\"", "\""), ("\u{201c}", "\u{201d}")] {
-        if caption.hasPrefix(open), caption.hasSuffix(close), caption.count > 2 {
-          caption = String(caption.dropFirst(open.count).dropLast(close.count))
-          break
-        }
-      }
-      caption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !caption.isEmpty { return caption }
     }
     return text
   }

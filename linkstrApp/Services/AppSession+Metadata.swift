@@ -165,28 +165,42 @@ extension AppSession {
     else { return .interrupted }
     defer { updateMetadataRefreshCooldown(for: message) }
     guard let preview else { return .unavailable }
+    return try applyFetchedPreview(preview, to: message)
+  }
+
+  private func applyFetchedPreview(
+    _ preview: LinkPreviewData,
+    to message: SessionMessageEntity
+  ) throws -> PostPreviewRefreshResult {
+    let currentPreviewVersion = LinkMetadataRefreshPolicy.currentPreviewVersion(
+      for: message.linkType)
+    let isVersionUpgrade = LinkMetadataRefreshPolicy.isOutdatedPreviewVersion(
+      message.metadataPreviewVersion, for: message.linkType)
 
     let currentTitle = LinkMetadataRefreshPolicy.normalizedTitle(message.metadataTitle)
     let previewTitle = LinkMetadataRefreshPolicy.normalizedTitle(preview.title)
-    let resolvedTitle = previewTitle ?? currentTitle
-
     let currentThumbnail = ManagedLocalFileScope.shared.normalizedManagedPath(message.thumbnailURL)
     let previewThumbnail = ManagedLocalFileScope.shared.normalizedManagedPath(preview.thumbnailPath)
-    let resolvedThumbnail: String?
-    if let previewThumbnail {
-      resolvedThumbnail = previewThumbnail
-    } else if let currentThumbnail, FileManager.default.fileExists(atPath: currentThumbnail) {
-      resolvedThumbnail = currentThumbnail
-    } else {
-      resolvedThumbnail = nil
-    }
+    guard previewTitle != nil || previewThumbnail != nil else { return .unavailable }
+
+    let resolvedTitle = isVersionUpgrade ? previewTitle : (previewTitle ?? currentTitle)
+    let resolvedThumbnail =
+      previewThumbnail
+      ?? currentThumbnail.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
 
     // Fresh artwork can replace the file at the same path; notify thumbnail views to reload it.
-    guard resolvedTitle != currentTitle || resolvedThumbnail != currentThumbnail || previewThumbnail != nil else {
-      return .unchanged
-    }
+    guard
+      isVersionUpgrade
+        || resolvedTitle != currentTitle
+        || resolvedThumbnail != currentThumbnail
+        || previewThumbnail != nil
+    else { return .unchanged }
 
-    try message.setMetadata(title: resolvedTitle, thumbnailURL: resolvedThumbnail)
+    try message.setMetadata(
+      title: resolvedTitle,
+      thumbnailURL: resolvedThumbnail,
+      previewVersion: currentPreviewVersion
+    )
     return .updated
   }
 
@@ -227,7 +241,8 @@ extension AppSession {
     return LinkMetadataRefreshPolicy.needsRefresh(
       linkType: message.linkType,
       title: message.metadataTitle,
-      thumbnailPath: ManagedLocalFileScope.shared.normalizedManagedPath(message.thumbnailURL)
+      thumbnailPath: ManagedLocalFileScope.shared.normalizedManagedPath(message.thumbnailURL),
+      previewVersion: message.metadataPreviewVersion
     )
   }
 

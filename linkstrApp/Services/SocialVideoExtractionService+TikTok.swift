@@ -101,21 +101,8 @@ extension SocialVideoExtractionService {
     var urls: [URL] = []
     var foundImagePost = false
 
-    for script in HTMLScriptContentScanner.contents(in: html) {
-      guard let data = script.data(using: .utf8),
-        let payload = try? JSONDecoder().decode(TikTokPagePayload.self, from: data)
-      else {
-        continue
-      }
-      let items = [
-        payload.defaultScope.reflowVideoDetail,
-        payload.defaultScope.legacyVideoDetail
-      ].compactMap { $0?.itemInfo.itemStruct }
-      guard let item = items.first(where: { $0.id == expectedVideoID }) else {
-        continue
-      }
-
-      foundImagePost = foundImagePost || item.imagePost?.images.isEmpty == false
+    for item in tikTokPageItems(fromHTML: html, expectedPostID: expectedVideoID) {
+      foundImagePost = foundImagePost || item.imagePost?.images?.isEmpty == false
       for rawURL in [item.video?.playAddr, item.video?.downloadAddr].compactMap({ $0 }) {
         let normalized = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = normalized.lowercased()
@@ -128,6 +115,43 @@ extension SocialVideoExtractionService {
       }
     }
     return (urls, foundImagePost && urls.isEmpty)
+  }
+
+  static func extractTikTokPostPreview(
+    fromHTML html: String,
+    expectedPostID: String
+  ) -> SocialPostPreview? {
+    for item in tikTokPageItems(fromHTML: html, expectedPostID: expectedPostID) {
+      let bodyText = SocialPostHTMLParser.normalizedText(item.desc)
+      let authorName = item.author?.displayName
+      let imageURL = item.previewImageURL
+      if bodyText != nil || authorName != nil || imageURL != nil {
+        return SocialPostPreview(bodyText: bodyText, authorName: authorName, imageURL: imageURL)
+      }
+    }
+    return nil
+  }
+
+  private static func tikTokPageItems(
+    fromHTML html: String,
+    expectedPostID: String
+  ) -> [TikTokPageItem] {
+    var matchingItems: [TikTokPageItem] = []
+    for script in HTMLScriptContentScanner.contents(in: html) {
+      guard let data = script.data(using: .utf8),
+        let payload = try? JSONDecoder().decode(TikTokPagePayload.self, from: data)
+      else {
+        continue
+      }
+      let items = [
+        payload.defaultScope.reflowVideoDetail,
+        payload.defaultScope.legacyVideoDetail
+      ].compactMap { $0?.itemInfo?.itemStruct }
+      if let item = items.first(where: { $0.id == expectedPostID }) {
+        matchingItems.append(item)
+      }
+    }
+    return matchingItems
   }
 
   private func loadTikTokAPIPlayURLs(
@@ -207,29 +231,127 @@ private struct TikTokPageScope: Decodable {
 }
 
 private struct TikTokPageVideoDetail: Decodable {
-  let itemInfo: TikTokPageItemInfo
+  let itemInfo: TikTokPageItemInfo?
 }
 
 private struct TikTokPageItemInfo: Decodable {
-  let itemStruct: TikTokPageItem
+  let itemStruct: TikTokPageItem?
+}
+
+@propertyWrapper
+private struct LossyOptional<Value: Decodable>: Decodable {
+  let wrappedValue: Value?
+
+  init(wrappedValue: Value? = nil) {
+    self.wrappedValue = wrappedValue
+  }
+
+  init(from decoder: Decoder) {
+    wrappedValue = try? Value(from: decoder)
+  }
+}
+
+extension KeyedDecodingContainer {
+  fileprivate func decode<Value: Decodable>(
+    _ type: LossyOptional<Value>.Type,
+    forKey key: Key
+  ) throws -> LossyOptional<Value> {
+    (try? decodeIfPresent(type, forKey: key)) ?? LossyOptional(wrappedValue: nil)
+  }
 }
 
 private struct TikTokPageItem: Decodable {
   let id: String
+  @LossyOptional var desc: String?
+  @LossyOptional var author: TikTokPageAuthor?
   let video: TikTokPageVideo?
   let imagePost: TikTokPageImagePost?
+
+  var previewImageURL: URL? {
+    let candidates =
+      [video?.cover, video?.originCover].compactMap { $0 }
+      + (imagePost?.cover?.urlStrings ?? [])
+      + (imagePost?.images?.first?.urlStrings ?? [])
+    for raw in candidates {
+      guard let normalized = SocialPostHTMLParser.normalizedText(raw),
+        normalized.lowercased().hasPrefix("https://"),
+        let url = URL(string: normalized)
+      else { continue }
+      return url
+    }
+    return nil
+  }
+}
+
+private struct TikTokPageAuthor: Decodable {
+  let nickname: String?
+  let uniqueId: String?
+
+  enum CodingKeys: String, CodingKey { case nickname, uniqueId }
+
+  init(from decoder: Decoder) {
+    if let handle = try? decoder.singleValueContainer().decode(String.self) {
+      nickname = nil
+      uniqueId = handle
+      return
+    }
+    let container = try? decoder.container(keyedBy: CodingKeys.self)
+    nickname = try? container?.decodeIfPresent(String.self, forKey: .nickname)
+    uniqueId = try? container?.decodeIfPresent(String.self, forKey: .uniqueId)
+  }
+
+  var displayName: String? {
+    if let nickname = SocialPostHTMLParser.normalizedText(nickname) {
+      return nickname
+    }
+    guard let handle = SocialPostHTMLParser.normalizedText(uniqueId) else { return nil }
+    return handle.hasPrefix("@") ? handle : "@\(handle)"
+  }
 }
 
 private struct TikTokPageVideo: Decodable {
   let playAddr: String?
   let downloadAddr: String?
+  @LossyOptional var cover: String?
+  @LossyOptional var originCover: String?
 }
 
 private struct TikTokPageImagePost: Decodable {
-  let images: [TikTokPageImage]
+  let images: [TikTokPageImage]?
+  @LossyOptional var cover: TikTokPageImage?
 }
 
-private struct TikTokPageImage: Decodable {}
+private struct TikTokPageImage: Decodable {
+  let imageURL: TikTokPageImageURL?
+  let rawURL: String?
+
+  enum CodingKeys: String, CodingKey { case imageURL }
+
+  init(from decoder: Decoder) {
+    if let string = try? decoder.singleValueContainer().decode(String.self) {
+      imageURL = nil
+      rawURL = string
+      return
+    }
+    let container = try? decoder.container(keyedBy: CodingKeys.self)
+    if let urlString = try? container?.decodeIfPresent(String.self, forKey: .imageURL) {
+      imageURL = nil
+      rawURL = urlString
+      return
+    }
+    imageURL = try? container?.decodeIfPresent(TikTokPageImageURL.self, forKey: .imageURL)
+    rawURL = nil
+  }
+
+  var urlStrings: [String] {
+    if let rawURL { return [rawURL] }
+    return imageURL?.urlList ?? []
+  }
+}
+
+private struct TikTokPageImageURL: Decodable {
+  @LossyOptional var urlList: [String]?
+}
 
 private struct TikTokFeedPayload: Decodable {
   let awemeList: [TikTokFeedItem]
