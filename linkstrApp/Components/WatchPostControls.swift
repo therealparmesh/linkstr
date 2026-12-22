@@ -12,7 +12,6 @@ struct WatchPostSummary {
   let note: String?
   let reactions: [ReactionSummary]
   let toggleReaction: ((String) -> Void)?
-  let showReactionPeople: ((String) -> Void)?
   let pickReaction: (() -> Void)?
   @Binding var expanded: Bool
 }
@@ -147,6 +146,11 @@ struct WatchPostControls<Content: View>: View {
         Button("edit note", systemImage: "pencil", action: editNote)
       }
     }
+    .accessibilityActions {
+      if !isExpanded, summary.note != nil, let editNote = summary.editNote {
+        Button("edit note", action: editNote)
+      }
+    }
     .accessibilityAction(.escape) { setExpanded(false) }
   }
 
@@ -188,7 +192,6 @@ struct WatchReactionActions: View {
       summaries: summary.reactions,
       mode: .watch,
       onToggleEmoji: summary.toggleReaction,
-      onShowPeople: summary.showReactionPeople,
       showsSuggestions: showsSuggestions
     )
   }
@@ -206,8 +209,9 @@ struct WatchReactionActions: View {
           }
           .font(LinkstrTheme.font(.title3, weight: .semibold))
           .foregroundStyle(LinkstrTheme.accent)
+          .linkstrReactionChip(compact: true)
       }
-      .buttonStyle(ReactionChipButtonStyle(isSelected: false, compact: true))
+      .buttonStyle(ReactionPressButtonStyle())
       .accessibilityLabel("add reaction")
     }
   }

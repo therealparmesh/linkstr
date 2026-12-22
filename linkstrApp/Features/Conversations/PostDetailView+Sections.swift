@@ -32,9 +32,6 @@ extension PostDetailView {
         return ReactionParticipantBreakdown(
           id: senderPubkeyHash,
           displayName: displayName,
-          avatarName: identity.avatarName,
-          avatarSeed: identity.npub,
-          isCurrentUser: isCurrentUser,
           emojis: emojis
         )
       }
@@ -119,7 +116,6 @@ extension PostDetailView {
       note: noteText,
       reactions: reactionSummaries,
       toggleReaction: canReactToPost ? toggleReaction : nil,
-      showReactionPeople: { activeSheet = .reactionPeople($0) },
       pickReaction: canReactToPost ? { activeSheet = .emojiPicker } : nil,
       expanded: $detailsExpanded
     )
