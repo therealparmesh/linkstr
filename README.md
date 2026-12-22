@@ -1,6 +1,6 @@
 # linkstr
 
-_Last updated: December 21, 2026_
+_Last updated: December 22, 2026_
 
 linkstr is an iOS app for private link sharing on [Nostr](https://nostr.com). You create private sessions, share links with people you trust, react with emojis, and play supported video directly inside the app when a provider allows it.
 
@@ -71,7 +71,7 @@ linkstr is built around private sessions, not one-off direct messages. A session
 
 - Users can create a new account, import an existing secret key (`nsec`), or restore a linkstr backup file.
 - Onboarding highlights account creation until you enter a key.
-- New account creation pauses on a backup step that explains how to protect the generated `nsec` before showing it. Leaving the active screen masks the key. Copies expire after one minute.
+- New account creation pauses on a backup step that displays the generated `nsec` alongside guidance on protecting it. Leaving the active screen masks the key. Copies expire after one minute.
 - New account creation can optionally set a profile name visible to others before leaving onboarding.
 - The active identity is keychain-backed.
 - The You tab exposes a profile card, QR code, current public key (`npub`), and editing for the account's published Nostr profile name.
@@ -176,7 +176,7 @@ linkstr is built around private sessions, not one-off direct messages. A session
 - Native video is centered in the viewer and preserves the full frame without cropping. Official video players fit between the post header and the post controls while keeping their aspect ratio. HTTPS links to MP4, MOV, or M4V files can play directly. Regular link cards center between the toolbar and post controls, with or without a thumbnail. They show the source and any available title or post text. Use **open in browser** to visit the original.
 - Tap the caption row to show the description, note, original URL, and post actions. Tap the author row or chevron again to close details. Swipe on the viewer background to page between posts. Scrollable link cards and embedded posts keep their own scrolling; provider players also retain their controls. The controls overlay does not resize or reload the player. For ordinary links, expanding details moves the title or post text into the panel and leaves the source and browser action in the preview. When space is too short for the preview card, the details retain its text and the toolbar provides the browser action; collapsing details restores the card.
 - Tap an emoji to add or remove your reaction, or tap the smiley with a plus for the emoji picker. Existing reactions appear first, followed by unused ❤️ and 👀 suggestions. When space runs out, swipe through the used emoji. The caption prioritizes the saved note, then the extracted description or saved title when available. When the main card already shows the post text, the caption row shows the note if there is one.
-- In the top-right toolbar, choose **refresh post** to refresh the preview and retry playback from local extraction. When available, **save video** appears to the left of refresh. **Share link** sits beside the rightmost **view options** menu. On your own posts, **more post actions** contains **add a note** or **edit note** and **delete post**. You can also long-press your own note to edit it. Clear the note and choose **remove note** to keep the post without its note.
+- In the top-right toolbar, choose **refresh post** to refresh the preview and retry playback from local extraction. When available, **save video** appears to the left of refresh. **Share link** sits beside the rightmost **view options** menu. On your own posts, expanding details exposes **more post actions** with **add a note** or **edit note** and **delete post**. You can also long-press your own note in the viewer, or long-press your own post in the timeline, to edit its note. Clear the note and choose **remove note** to keep the post without its note.
 - Deleting a post opens a confirmation sheet with a scrollable warning and a persistent close control, including at large text sizes.
 - Note edits sync after relay acceptance to active members who were eligible for the original post. They keep the original link, timestamp, read state, and reactions. If the note changes while a save waits for a relay, linkstr stops the stale edit before publication. Older versions of linkstr still show the original note.
 
@@ -194,7 +194,7 @@ linkstr is built around private sessions, not one-off direct messages. A session
 - Root post identity is the Nostr event ID. Inbound root payloads with a non-empty `root_id` that does not match the event ID are ignored.
 - Outgoing root posts persist the relay-visible gift-wrap event IDs that carried the payload.
 - Session post lists show sender headers above post cards and collapse repeated headers for consecutive posts from the same sender.
-- Delete your own post from the watch view's **more** menu or by long-pressing its row in the timeline.
+- Delete your own post from the watch view's expanded-details **more post actions** menu or by long-pressing its row in the timeline (which also offers **add a note** or **edit note** while you are an active member).
 - Delete publishes a Nostr deletion request (`kind:5`) against the stored gift-wrap event IDs when available, and also sends a linkstr delete notice to known members so encrypted session feeds converge on the removal.
 - Older locally stored root posts without recorded gift-wrap IDs skip relay-side `kind:5` publication and still use the linkstr delete notice plus local tombstoning.
 - Validated post deletes persist a local deletion watermark so historical backfill cannot resurrect a previously deleted root post.
@@ -359,7 +359,7 @@ Instagram audio pages, Facebook video collections and other non-video pages open
 - Use **open in browser** to open the provider's page.
 - Switching playback modes, refreshing or changing the source, and leaving the screen cancel superseded playback preparation and caching work.
 - Post loading uses the same indicator for preview resolution, extraction, native player setup, and official embeds. The viewer header, caption, and reaction actions stay available. URL-based official players retain their own controls while connecting.
-- In the watch view, the rightmost ellipsis opens **view options** for **open in browser**, switching players, and **full screen**, as available. **fit entire video** shows the full local video above the collapsed post and playback controls; **fill screen** restores the immersive view without cropping. The top-right toolbar contains **save video** when available, followed by **refresh post** and **share link** for shareable posts. **more post actions** contains author-only note editing and deletion.
+- In the watch view, the rightmost ellipsis opens **view options** for **open in browser**, switching players, and **full screen**, as available. **fit entire video** shows the full local video above the collapsed post and playback controls; **fill screen** restores the immersive view without cropping. The top-right toolbar contains **save video** when available, followed by **refresh post** and **share link** for shareable posts. Inside the expanded details panel, **more post actions** contains author-only note editing and deletion.
 - On iPhone, the app uses portrait, with upside-down portrait where the device supports it. iPad also supports landscape. In landscape, long descriptions, notes, and participant lists scroll below the pinned details toggle. Tap the chevron to collapse the panel. Expanded details temporarily cover the video, including in **fit entire video** mode.
 - While an embed loads, you can open the original link in your browser. Use the toolbar refresh button to restart playback. Embed-only posts reopen their official player. A switch to extracted playback appears when the post supports it.
 - In compact layouts, portrait embeds scale to fit after the provider lays out its controls, keeping the full player visible.
@@ -382,7 +382,7 @@ Instagram audio pages, Facebook video collections and other non-video pages open
 | Provider  | Pattern                                                                   |
 | --------- | ------------------------------------------------------------------------- |
 | TikTok    | `/player/v1/<id>`                                                         |
-| Instagram | Mobile post or Reel URL with `?l=1`                                       |
+| Instagram | Post or Reel URL (`www.instagram.com/…/?l=1`) loaded in a mobile web view |
 | Facebook  | `/plugins/post.php` (Reels), official oEmbed player (videos)              |
 | YouTube   | `/embed/<id>` or `/embed/videoseries?list=<playlist-id>`                  |
 | Rumble    | oEmbed iframe URL                                                         |
@@ -435,7 +435,7 @@ Embedded web playback allows provider-element fullscreen when supported.
 - Contact and member rows use compact public-key labels. Row menus copy the complete key. Contact detail shows the full key with wrapping and native text selection. The You tab’s full public key and Settings’ revealed secret key are left-aligned and wrap without truncation or added hyphens.
 - Tap a contact row to edit it. Session-member rows show an add-contact button only for people outside your contacts. Contact additions require confirmation and preserve existing aliases, session membership, and unsaved session edits.
 - The **add members** section expands to show contacts who are not in the session. Membership changes use a scrollable confirmation sheet with a persistent close control and take effect when the creator saves.
-- Long-press a contact row for **copy public key** and **remove contact**, or a session-member row for **copy public key** and creator-only **remove from session**. Both actions also have accessibility actions. Contact detail retains its **remove contact** button. Contact removal requires confirmation and relay acceptance; shared sessions and posts remain available.
+- Long-press a contact row for **copy public key** and **remove contact** (both also available as accessibility actions), or a session-member row for **copy public key** (also an accessibility action) and creator-only **remove from session** (also available as a row button). Contact detail retains its **remove contact** button. Contact removal requires confirmation and relay acceptance; shared sessions and posts remain available.
 
 See [contact synchronization](docs/CONTACTS.md) for persistence and relay behavior.
 
@@ -473,7 +473,7 @@ See [contact synchronization](docs/CONTACTS.md) for persistence and relay behavi
 - Contacts, private aliases, and account-scoped incoming-follow state, including unfollow watermarks.
 - Sessions, member snapshots, membership intervals, session deletion tombstones, root posts, post deletion watermarks, reactions, read state, and archive state.
 - Cached media references, downloaded videos, and metadata hydration state.
-- Account-scoped app state (follow-list recency watermark).
+- Account-scoped app state (follow-list recency watermark and tags, own Nostr profile name and metadata, and backup restore state).
 - Signed, encrypted private-preference records and pending backup uploads.
 
 **Storage and caching:**

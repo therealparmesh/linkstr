@@ -1,6 +1,6 @@
 # privacy policy
 
-Last updated: December 19, 2026
+Last updated: December 22, 2026
 
 ## Overview
 
@@ -27,7 +27,7 @@ linkstr stores app data locally for the signed-in account, including:
 
 Sensitive local fields are encrypted at rest with per-account local keys. Public Nostr profile names and follow relationships, operational identifiers, and timestamps may remain plaintext locally.
 
-Downloaded videos and generated previews are device-local. Video cache is treated as disposable cache and may be trimmed automatically with least-recently-used eviction once local video cache reaches about 1 GB. Media saved via the share sheet goes to Photos or a Files location you choose.
+Downloaded videos and generated previews are device-local. Video cache is treated as disposable cache and may be trimmed automatically with least-recently-used eviction once local video cache reaches about 1 GB. Media saved from the post viewer, shared-link screen, or share sheet goes to Photos or a Files location you choose.
 
 ### In backup files you save
 
@@ -116,7 +116,7 @@ When you share or open links from third-party platforms such as TikTok, Instagra
 
 Embedded players can store website data, including cookies, between app launches. Hidden web views used to find videos have their own temporary storage. Both visible and hidden TikTok players receive linkstr’s public project URL as the referrer. For native video streams, linkstr omits query parameters and fragments from the referrer and sends the post path only to the same origin.
 
-Downloaded media from those providers is stored locally on your device only, unless you save it to Photos or a Files location via the share sheet.
+Downloaded media from those providers is stored locally on your device only, unless you save it to Photos or a Files location.
 
 ## Data retention
 

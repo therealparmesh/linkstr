@@ -1,6 +1,6 @@
 # linkstr support
 
-_Last updated: December 20, 2026_
+_Last updated: December 22, 2026_
 
 linkstr is a private link-sharing app built on [Nostr](https://nostr.com). You create or join private sessions, share links inside those sessions, and react with emoji. This page explains how to use the app.
 
@@ -99,7 +99,7 @@ You can also paste a shared linkstr post link into the link field, or share it b
 
 When sharing from another app, tap the destination to choose a session or use the plus in the picker to create one. A single eligible session is preselected. The selected session shows everyone who will receive the link. **only you** means you’re saving the link for yourself.
 
-If you share from another app while signed out, finish signing in with linkstr still open. The composer then opens with the shared link and any note.
+If you share from another app while signed out, finish signing in with linkstr still open. The composer then opens with the shared link.
 
 While editing, the bar above the keyboard keeps the session name and any link error visible. Tap the keyboard icon to finish editing. The keyboard return key on the link field advances into the note field.
 
@@ -107,21 +107,21 @@ If the selected session becomes unavailable while sharing from another app, link
 
 ### React, delete, rename, archive, and manage members
 
-| Action                         | How                                                                                                                                                                                                                         |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| React to a post                | Tap a suggested or existing emoji on the post, or tap the smiley with a plus to choose another emoji.                                                                                                                       |
-| Remove a reaction              | Tap your selected emoji again, either on the post or in the picker.                                                                                                                                                         |
-| Share into linkstr             | Use the iOS share sheet from another app, choose linkstr, then **share a link**. linkstr opens with the link prefilled, an optional note, and a separate searchable picker of active sessions.                              |
-| Save shared video              | Use the iOS share sheet from another app, choose linkstr, then choose **save video**. linkstr prepares supported video and lets you choose Photos or Files. If preparation fails, use **try again** or **open in browser**. |
-| Share a deep link              | Tap the share button in the post’s top toolbar. The recipient opens the original link in linkstr.                                                                                                                           |
-| Edit your own note             | Open **more** on a link you shared, then choose **edit note** or **add a note**. Clear the text, then confirm with **remove note** to remove it.                                                                            |
-| Delete your own post           | Choose **delete post** from **more**, or long-press the post in the timeline.                                                                                                                                               |
-| Archive or unarchive a session | Open **manage session** or **view members** from the post list. Use **archive session** or **unarchive session**.                                                                                                           |
-| View archived sessions         | Tap the archive button beside **new session**.                                                                                                                                                                              |
-| Rename a session               | Open **manage session**, edit the name, and save.                                                                                                                                                                           |
-| Delete a session               | Open **manage session** and choose **delete session**.                                                                                                                                                                      |
-| Add or remove members          | Open **manage session**. Expand **choose from contacts** to add someone, or use the remove button beside a member. Confirm the change, then save.                                                                           |
-| Copy a member's public key     | Open **manage session** or **view members**, then long-press the member's row and choose **copy public key**.                                                                                                               |
+| Action                         | How                                                                                                                                                                                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| React to a post                | Tap a suggested or existing emoji on the post, or tap the smiley with a plus to choose another emoji.                                                                                                                               |
+| Remove a reaction              | Tap your selected emoji again, either on the post or in the picker.                                                                                                                                                                 |
+| Share into linkstr             | Use the iOS share sheet from another app, choose linkstr, then **share a link**. linkstr opens with the link prefilled, an optional note field, and a separate searchable picker of active sessions.                                |
+| Save shared video              | Use the iOS share sheet from another app, choose linkstr, then choose **save video**. linkstr prepares supported video and lets you choose Photos or Files. If preparation fails, use **try again** or **open in browser**.         |
+| Share a deep link              | Tap the share button in the post’s top toolbar. The recipient opens the original link in linkstr.                                                                                                                                   |
+| Edit your own note             | Expand post details and open **more post actions**, long-press your own note, or long-press your post in the timeline, then choose **edit note** or **add a note**. Clear the text, then confirm with **remove note** to remove it. |
+| Delete your own post           | Expand post details and choose **delete post** from **more post actions**, or long-press the post in the timeline.                                                                                                                  |
+| Archive or unarchive a session | Open **manage session** or **view members** from the post list. Use **archive session** or **unarchive session**.                                                                                                                   |
+| View archived sessions         | Tap the archive button beside **new session**.                                                                                                                                                                                      |
+| Rename a session               | Open **manage session**, edit the name, and save.                                                                                                                                                                                   |
+| Delete a session               | Open **manage session** and choose **delete session**.                                                                                                                                                                              |
+| Add or remove members          | Open **manage session**. Expand **choose from contacts** to add someone, or use the remove button beside a member. Confirm the change, then save.                                                                                   |
+| Copy a member's public key     | Open **manage session** or **view members**, then long-press the member's row and choose **copy public key**.                                                                                                                       |
 
 Only the session creator can rename sessions, delete them, or change session membership. You can edit your own notes while you’re an active member. Edits keep the original post and its reactions in place. If a note changes on another device while you type, choose **use updated note** or **keep my draft**. Keeping your draft leaves it open for review until you save.
 
