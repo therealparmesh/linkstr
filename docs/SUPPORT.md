@@ -77,9 +77,11 @@ The post overlay shows who shared the post and when. The collapsed caption shows
 
 In the viewer, tap an existing emoji to add or remove your reaction. ❤️ and 👀 suggestions follow the actual reactions, without duplicating emoji that already have a count. When the row fills, swipe horizontally through the used emoji. Tap the smiley with a plus to open the emoji picker. In the picker, search and tap a result to react. The keyboard’s Search key hides the keyboard without clearing your results.
 
-Touch and hold an emoji with a count in the viewer — or tap it in a read-only session — to open the reactions sheet filtered to that emoji. Switch between **all** and individual emoji at the top, scroll through the list, and swipe down or tap close to dismiss without changing your reaction.
+Touch and hold an emoji with a count in the viewer or at the top of the picker to see who used it. This also works in read-only sessions.
 
-To see everyone’s reactions inline, expand the caption in the viewer. Long lists, notes, and descriptions scroll inside the panel while the collapse and playback controls stay reachable.
+For a long list, slide up a little and hold still. The names keep scrolling. Slide farther up to go faster. Move back down slowly to pause, then keep moving down to reverse. Lift your finger to hide the list without changing your reaction.
+
+To see everyone’s reactions, expand the caption in the viewer. Long lists, notes, and descriptions scroll inside the panel while the collapse and playback controls stay reachable.
 
 ### Share a link
 
