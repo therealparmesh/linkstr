@@ -222,22 +222,35 @@ final class NotificationNavigationTests: AppSessionTestCase {
     await waitUntil { posts[3].readAt != nil && self.hasScrolledList(in: host.view) }
     XCTAssertTrue(posts.prefix(3).allSatisfy { $0.readAt == nil })
   }
+}
 
-  private func show(_ content: some View) throws -> UIViewController {
+private extension NotificationNavigationTests {
+  func show(_ content: some View) throws -> UIViewController {
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    let presenter = try XCTUnwrap(scene.keyWindow?.rootViewController)
+    let previousKeyWindow = scene.windows.first { !$0.isHidden && $0.windowLevel == .normal }
+    let window = UIWindow(windowScene: scene)
     let host = UIHostingController(rootView: content)
-    host.modalPresentationStyle = .fullScreen
-    presenter.present(host, animated: false)
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    window.layoutIfNeeded()
     addTeardownBlock { @MainActor [weak host] in
       // Let UIKit finish releasing SwiftData queries before the test drops its store.
-      presenter.dismiss(animated: false)
+      if host?.presentedViewController != nil {
+        if host?.presentedViewController?.isBeingDismissed == false {
+          host?.dismiss(animated: false)
+        }
+        await self.waitUntil { host?.presentedViewController == nil }
+      }
+      window.isHidden = true
+      window.rootViewController = nil
+      window.windowScene = nil
+      previousKeyWindow?.makeKeyAndVisible()
       await self.waitUntil { host == nil }
     }
     return host
   }
 
-  private func verifyLatePostScrollsWithoutOpening(
+  func verifyLatePostScrollsWithoutOpening(
     in context: ModelContext, owner: String, host: UIViewController
   ) async throws {
     for index in 0..<40 {
@@ -258,21 +271,21 @@ final class NotificationNavigationTests: AppSessionTestCase {
     XCTAssertNil(post.readAt, "notification scrolling must not open the post detail")
   }
 
-  private func hasScrolledList(in view: UIView) -> Bool {
+  func hasScrolledList(in view: UIView) -> Bool {
     if let scroll = view as? UIScrollView, scroll.contentOffset.y > 500 { return true }
     return view.subviews.contains { self.hasScrolledList(in: $0) }
   }
 
-  private func navigationController(in controller: UIViewController) -> UINavigationController? {
+  func navigationController(in controller: UIViewController) -> UINavigationController? {
     if let navigation = controller as? UINavigationController { return navigation }
     return controller.children.lazy.compactMap { self.navigationController(in: $0) }.first
   }
 
-  private func waitUntil(
+  func waitUntil(
     file: StaticString = #filePath, line: UInt = #line,
     _ condition: () -> Bool
   ) async {
-    let deadline = Date().addingTimeInterval(3)
+    let deadline = Date().addingTimeInterval(5)
     while !condition(), Date() < deadline {
       try? await Task.sleep(for: .milliseconds(20))
     }

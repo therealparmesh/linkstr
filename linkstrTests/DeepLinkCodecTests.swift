@@ -95,57 +95,6 @@ final class DeepLinkCodecTests: XCTestCase {
   }
 
   @MainActor
-  private func withPresentedShareSheet(
-    container: UIViewController? = nil,
-    body: (UIViewController) async throws -> Void
-  ) async throws {
-    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
-    let window = UIWindow(windowScene: scene)
-    let host = UIViewController()
-    window.rootViewController = host
-    window.makeKeyAndVisible()
-    defer {
-      window.isHidden = true
-      window.rootViewController = nil
-      previousKeyWindow?.makeKeyAndVisible()
-    }
-
-    let shareSheet = UIActivityViewController(
-      activityItems: [URL(string: "https://example.com")!], applicationActivities: nil)
-    shareSheet.popoverPresentationController?.sourceView = host.view
-    if let container {
-      container.addChild(shareSheet)
-      shareSheet.didMove(toParent: container)
-    }
-    await withCheckedContinuation { continuation in
-      host.present(container ?? shareSheet, animated: false) { continuation.resume() }
-    }
-    try await body(host)
-  }
-
-  @MainActor
-  private func verifyShareBack(container: UIViewController?, cancelPending: Bool = false) async throws {
-    try await withPresentedShareSheet(container: container) { host in
-      let handler = DeepLinkHandler()
-      let first = try XCTUnwrap(LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/first"))
-      let latest = try XCTUnwrap(LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/latest"))
-      XCTAssertTrue(handler.handle(url: first))
-      XCTAssertNil(handler.pendingShareDraft)
-      XCTAssertTrue(handler.handle(url: latest))
-      XCTAssertFalse(handler.handle(url: URL(string: "linkstr://share?url=ftp://example.com")!))
-      if cancelPending { handler.clearPendingRoutes() }
-
-      let completed = XCTNSPredicateExpectation(
-        predicate: NSPredicate { _, _ in handler.pendingShareDraft != nil }, object: nil)
-      completed.isInverted = cancelPending
-      await fulfillment(of: [completed], timeout: cancelPending ? 1 : 5)
-      XCTAssertNil(host.presentedViewController)
-      XCTAssertEqual(handler.pendingShareDraft?.url, cancelPending ? nil : "https://example.com/latest")
-    }
-  }
-
-  @MainActor
   func testQueuedReplacementInvalidatesActiveDraftBeforeDismissalCompletes() async throws {
     let handler = DeepLinkHandler()
     let shareURL = try XCTUnwrap(LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/same"))
@@ -278,5 +227,77 @@ final class DeepLinkCodecTests: XCTestCase {
     )!
 
     XCTAssertNil(LinkstrDeepLinkCodec.parseRoute(fromAppDeepLink: legacyURL))
+  }
+}
+
+private extension DeepLinkCodecTests {
+  @MainActor
+  func withPresentedShareSheet(
+    container: UIViewController? = nil,
+    body: (UIViewController) async throws -> Void
+  ) async throws {
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previousKeyWindow = scene.windows.first { !$0.isHidden && $0.windowLevel == .normal }
+    let window = UIWindow(windowScene: scene)
+    let host = UIViewController()
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+
+    func cleanup() async {
+      if let presented = host.presentedViewController {
+        if !presented.isBeingDismissed {
+          host.dismiss(animated: false)
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while host.presentedViewController != nil, Date() < deadline {
+          try? await Task.sleep(for: .milliseconds(20))
+        }
+      }
+      window.isHidden = true
+      window.rootViewController = nil
+      window.windowScene = nil
+      previousKeyWindow?.makeKeyAndVisible()
+      await Task.yield()
+    }
+
+    let shareSheet = UIActivityViewController(
+      activityItems: [URL(string: "https://example.com")!], applicationActivities: nil)
+    shareSheet.popoverPresentationController?.sourceView = host.view
+    if let container {
+      container.addChild(shareSheet)
+      shareSheet.didMove(toParent: container)
+    }
+    await withCheckedContinuation { continuation in
+      host.present(container ?? shareSheet, animated: false) { continuation.resume() }
+    }
+
+    do {
+      try await body(host)
+    } catch {
+      await cleanup()
+      throw error
+    }
+    await cleanup()
+  }
+
+  @MainActor
+  func verifyShareBack(container: UIViewController?, cancelPending: Bool = false) async throws {
+    try await withPresentedShareSheet(container: container) { host in
+      let handler = DeepLinkHandler()
+      let first = try XCTUnwrap(LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/first"))
+      let latest = try XCTUnwrap(LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/latest"))
+      XCTAssertTrue(handler.handle(url: first))
+      XCTAssertNil(handler.pendingShareDraft)
+      XCTAssertTrue(handler.handle(url: latest))
+      XCTAssertFalse(handler.handle(url: URL(string: "linkstr://share?url=ftp://example.com")!))
+      if cancelPending { handler.clearPendingRoutes() }
+
+      let completed = XCTNSPredicateExpectation(
+        predicate: NSPredicate { _, _ in handler.pendingShareDraft != nil }, object: nil)
+      completed.isInverted = cancelPending
+      await fulfillment(of: [completed], timeout: cancelPending ? 1 : 5)
+      XCTAssertNil(host.presentedViewController)
+      XCTAssertEqual(handler.pendingShareDraft?.url, cancelPending ? nil : "https://example.com/latest")
+    }
   }
 }
