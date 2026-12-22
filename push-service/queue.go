@@ -22,8 +22,6 @@ type queuedPush struct {
 }
 
 func (s *store) enqueuePush(ctx context.Context, senderPubkey string, push outboundPush) (int, int, error) {
-	recipients := push.RecipientPubkeys
-	push.RecipientPubkeys = nil
 	now := time.Now()
 	push.ExpiresAt = now.Add(pushDeliveryTTL)
 	payload, err := json.Marshal(push)
@@ -35,7 +33,7 @@ func (s *store) enqueuePush(ctx context.Context, senderPubkey string, push outbo
 		if _, err := tx.ExecContext(ctx, `DELETE FROM push_dedupe WHERE created_at < ?`, now.Add(-pushDedupeTTL).Unix()); err != nil {
 			return err
 		}
-		for _, recipient := range recipients {
+		for _, recipient := range push.RecipientPubkeys {
 			if recipient == senderPubkey {
 				continue
 			}

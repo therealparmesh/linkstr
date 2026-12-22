@@ -13,6 +13,7 @@ import (
 	"time"
 
 	nostr "github.com/nbd-wtf/go-nostr"
+	apns2 "github.com/sideshow/apns2"
 )
 
 type sentPush struct {
@@ -216,6 +217,62 @@ func TestPermanentAPNSErrorRemovesDevice(t *testing.T) {
 	if len(sender.sent) != 1 {
 		t.Fatalf("expected invalid token to be removed after one send, got %d attempts", len(sender.sent))
 	}
+}
+
+func TestExpiredAPNSTokenDeletesDeviceWithoutRetry(t *testing.T) {
+	attempts := 0
+	apnsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		attempts++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusGone)
+		_, _ = w.Write([]byte(`{"reason":"ExpiredToken"}`))
+	}))
+	defer apnsServer.Close()
+
+	store, db := newTestStore(t)
+	client := &apns2.Client{Host: apnsServer.URL, HTTPClient: apnsServer.Client()}
+	server := &apiServer{
+		store:  store,
+		sender: &apnsSender{topic: "com.parmscript.linkstr", sandbox: client, production: client},
+	}
+	handler := newHTTPHandler(server)
+	senderSecret, _ := testIdentity(t)
+	recipientSecret, recipientPubkey := testIdentity(t)
+	registerTestDevice(t, handler, recipientSecret, "expired-device-token", "production")
+
+	sendTestPush(t, handler, senderSecret, recipientPubkey, "event-1")
+	drainTestPushes(t, server, time.Now())
+	assertPendingPushes(t, store, 0)
+
+	var remainingDevices int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM devices WHERE device_token = ?`, "expired-device-token").Scan(&remainingDevices); err != nil {
+		t.Fatal(err)
+	}
+	if remainingDevices != 0 {
+		t.Fatalf("expected expired device token to be deleted, got %d remaining", remainingDevices)
+	}
+	if attempts != 1 {
+		t.Fatalf("expected 1 APNs attempt without retry, got %d", attempts)
+	}
+}
+
+func TestAuthNonceStorageFailureReturnsInternalServerError(t *testing.T) {
+	store, db := newTestStore(t)
+	handler := newHTTPHandler(&apiServer{store: store, sender: &capturingSender{}})
+	if _, err := db.Exec(`CREATE TRIGGER simulate_nonce_failure BEFORE INSERT ON auth_nonces
+		BEGIN SELECT RAISE(ABORT, 'disk failure'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	secret, _ := testIdentity(t)
+	performSignedJSONRequest(
+		t,
+		handler,
+		"POST",
+		"/v1/devices/register",
+		registerDeviceRequest{DeviceToken: "device-token-1", APNSEnvironment: "sandbox"},
+		secret,
+		http.StatusInternalServerError,
+	)
 }
 
 func TestUnregisterDeviceRemovesPushTarget(t *testing.T) {

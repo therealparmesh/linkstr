@@ -17,7 +17,7 @@ type outboundPush struct {
 	NotificationType string
 	EventID          string
 	ConversationID   string
-	RecipientPubkeys []string
+	RecipientPubkeys []string `json:"-"`
 	Emoji            string
 	PostID           string
 	ExpiresAt        time.Time
@@ -152,5 +152,6 @@ func validateAPNSConfig(cfg config) error {
 func isPermanentTokenReason(reason string) bool {
 	return reason == apns2.ReasonBadDeviceToken ||
 		reason == apns2.ReasonDeviceTokenNotForTopic ||
+		reason == apns2.ReasonExpiredToken ||
 		reason == apns2.ReasonUnregistered
 }

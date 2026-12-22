@@ -29,6 +29,8 @@ const (
 	authTTL                          = 5 * time.Minute
 )
 
+var errAuthNonceStore = errors.New("failed to persist auth nonce")
+
 type config struct {
 	listenAddr   string
 	databasePath string
@@ -325,7 +327,11 @@ func authenticatedJSON[T any](s *apiServer, w http.ResponseWriter, r *http.Reque
 
 	pubkey, err := s.verifyAuthorizationHeader(r, body)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, err.Error())
+		status := http.StatusUnauthorized
+		if errors.Is(err, errAuthNonceStore) {
+			status = http.StatusInternalServerError
+		}
+		writeError(w, status, err.Error())
 		return "", payload, false
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
@@ -382,13 +388,9 @@ func (s *apiServer) verifyAuthorizationHeader(r *http.Request, body []byte) (str
 		return "", errors.New("auth event nonce missing")
 	}
 
-	if strings.TrimSpace(event.PubKey) == "" {
-		return "", errors.New("auth event pubkey missing")
-	}
-
 	inserted, err := s.store.claimAuthNonce(r.Context(), event.PubKey, nonce, now)
 	if err != nil {
-		return "", errors.New("failed to persist auth nonce")
+		return "", errAuthNonceStore
 	}
 	if !inserted {
 		return "", errors.New("auth event nonce already used")

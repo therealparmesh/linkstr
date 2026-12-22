@@ -106,12 +106,7 @@ Without `APNS_DISABLE=1`, the service expects a complete APNs configuration and 
 3. If you are running the app on a physical iPhone against your laptop, use your machine's LAN IP instead, for example `http://192.168.1.50:8787`.
 4. Launch the app.
 5. Grant notification permission.
-6. Confirm the service receives:
-   - `POST /v1/devices/register`
-   - `POST /v1/devices/unregister`
-   - `PUT /v1/conversations/archive-state`
-   - `POST /v1/push`
-7. Create a post and an active emoji reaction from another account and confirm the no-op backend logs both attempted sends.
+6. Create a post and an active emoji reaction from another account and confirm the no-op backend logs both attempted sends (`noop push send type=... env=...`). The service does not log individual HTTP requests; inspect `push-service.db` (`devices`, `archived_conversations`, `push_dedupe`) if you want to verify registration, unregistration, or archive sync writes directly.
 
 This local flow validates:
 
@@ -233,7 +228,7 @@ Do this after Fly is up and the app points at the Fly URL.
 
 1. Install the app on a physical iPhone.
 2. Launch the app and allow notifications.
-3. Confirm the service logs a `POST /v1/devices/register`.
+3. Confirm device registration succeeds without push-sync errors in the Xcode console (the service does not log individual HTTP requests).
 4. Sign into a second account on another device or simulator.
 5. Make sure both accounts share a session.
 6. From the sender account, create a post.
