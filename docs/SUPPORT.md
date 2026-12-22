@@ -381,7 +381,7 @@ Historical replay depends on relay retention. linkstr can retry out-of-order pos
 ### A preview looks stale or wrong
 
 1. Tap **refresh post** in the top-right toolbar. This reloads the preview and retries playback. A downloaded video stays in the cache if another post still uses it.
-2. Open the post or the shared link to let linkstr rebuild a missing preview.
+2. Scroll to the post or open it to let linkstr rebuild a missing or outdated preview.
 3. Settings can clear saved preview metadata if you want linkstr to rebuild it.
 4. If the provider itself is serving bad metadata, use **open in browser**.
 

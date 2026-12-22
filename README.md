@@ -15,7 +15,6 @@ This repo contains the iOS app and the small Go push service used for APNs routi
 | [docs/CONTACTS.md](docs/CONTACTS.md)                   | Contact synchronization and discovery            |
 | [docs/APP_STORE_CONNECT.md](docs/APP_STORE_CONNECT.md) | App Store Connect copy                           |
 | [push-service/README.md](push-service/README.md)       | Push-service setup, operations, and request auth |
-| [docs/future/](docs/future/)                           | Future proposals (not yet shipped)               |
 
 ---
 
@@ -398,14 +397,17 @@ Embedded web playback allows provider-element fullscreen when supported.
 #### Metadata
 
 - Title and thumbnail are fetched asynchronously for root posts.
-- Twitter/X, Instagram, TikTok, Facebook, Telegram, and Rumble use provider-specific metadata paths before falling back to generic `LinkPresentation`.
-- Missing metadata is retried when timeline rows come into view or a post becomes active in the watch view.
+- Twitter/X, Instagram, TikTok, Facebook, YouTube, Telegram, and Rumble use provider-specific metadata paths before falling back to generic `LinkPresentation`:
+  - TikTok resolves short links and reads embedded post data (`__DEFAULT_SCOPE__`) from the mobile post page.
+  - YouTube uses its official `/oembed` endpoint for videos, Shorts, and live links (playlists and channels use `LinkPresentation`), and reads page descriptions from `og:description` only.
+  - Instagram extracts author and caption metadata without language-specific boilerplate matching.
+- Cached previews record a per-provider local version (`metadataPreviewVersion`, excluded from `.linkstrbackup` files). Missing metadata, missing local thumbnails, and outdated provider preview versions refresh automatically when timeline rows come into view or a post becomes active in the watch view, while unchanged providers do not re-fetch.
+- A preview version upgrade stamps the current version only after a preview fetch succeeds (so offline failures retry after cooldown and unchanged text or artwork does not loop) and can replace or clear stale titles.
 - Resetting the account session cancels the active preview worker. Its late response cannot update posts or take over the new preview queue.
 - **refresh post** in the watch view’s top-right toolbar clears cached playback, reloads the media with local extraction first, and fetches fresh metadata. Refresh invalidates any older in-flight preview request; obsolete thumbnail writes are cancelled.
 - Refresh clears only that post’s saved playback reference. A downloaded file remains available while another stored post references it.
 - Leaving the post cancels its pending manual refresh, so an old response cannot reset playback or show an error on the next screen. A response for a deleted post is also ignored and does not clear the current error.
-- Missing local thumbnail files are treated as stale and re-fetched.
-- Settings → Storage can clear downloaded videos separately from hydrated metadata and thumbnails.
+- Settings → Storage can clear downloaded videos separately from hydrated metadata, thumbnails, and saved preview versions.
 
 ### Contacts
 
@@ -526,14 +528,6 @@ Restore saves the merged records and an encrypted activation marker in one datab
 - No automatic resend of previously failed posts.
 - No public post feed.
 - No text-based post replies.
-
----
-
-## Future
-
-Future proposals are tracked as separate docs and are not part of the current shipped behavior. Proposal docs are directional and high-level and can change before implementation.
-
-- [Leave session](docs/future/leave-session.md)
 
 ---
 
