@@ -12,6 +12,7 @@ struct WatchPostSummary {
   let note: String?
   let reactions: [ReactionSummary]
   let toggleReaction: ((String) -> Void)?
+  let showReactionPeople: ((String) -> Void)?
   let pickReaction: (() -> Void)?
   @Binding var expanded: Bool
 }
@@ -187,6 +188,7 @@ struct WatchReactionActions: View {
       summaries: summary.reactions,
       mode: .watch,
       onToggleEmoji: summary.toggleReaction,
+      onShowPeople: summary.showReactionPeople,
       showsSuggestions: showsSuggestions
     )
   }
@@ -204,9 +206,8 @@ struct WatchReactionActions: View {
           }
           .font(LinkstrTheme.font(.title3, weight: .semibold))
           .foregroundStyle(LinkstrTheme.accent)
-          .linkstrReactionChip(compact: true)
       }
-      .buttonStyle(.plain)
+      .buttonStyle(ReactionChipButtonStyle(isSelected: false, compact: true))
       .accessibilityLabel("add reaction")
     }
   }

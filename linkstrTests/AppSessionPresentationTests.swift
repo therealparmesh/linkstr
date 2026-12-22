@@ -131,21 +131,34 @@ final class AppSessionPresentationTests: XCTestCase {
     XCTAssertEqual(codes.first?.messageString, payload)
   }
 
-  func testReactionHoldCanPauseAndReverseWithoutDraggingBelowTheStartingEmoji() {
-    let hold = ReactionHold(emoji: "🔥")
-    hold.move(to: -3)
-    XCTAssertEqual(hold.speed, 0)
+  func testReactionPeopleFilterNormalizesRemovedSelectionAndFiltersParticipants() {
+    let summaries = [
+      ReactionSummary(emoji: "❤️", count: 2, includesCurrentUser: true),
+      ReactionSummary(emoji: "🔥", count: 1, includesCurrentUser: false)
+    ]
+    let participants = [
+      ReactionParticipantBreakdown(
+        id: "me", displayName: "you", avatarName: "me", avatarSeed: "npub1me",
+        isCurrentUser: true, emojis: ["❤️"]
+      ),
+      ReactionParticipantBreakdown(
+        id: "alice", displayName: "alice", avatarName: "alice", avatarSeed: "npub1alice",
+        isCurrentUser: false, emojis: ["❤️", "🔥"]
+      )
+    ]
 
-    hold.move(to: -24)
-    let slow = hold.speed
-    XCTAssertGreaterThan(slow, 0)
-    hold.move(to: -160)
-    XCTAssertGreaterThan(hold.speed, slow)
-
-    hold.move(to: -90)
-    XCTAssertEqual(hold.speed, 0)
-    hold.move(to: -24)
-    XCTAssertLessThan(hold.speed, 0)
+    XCTAssertEqual(ReactionPeopleFilter.totalReactionCount(in: summaries), 3)
+    XCTAssertEqual(ReactionPeopleFilter.normalizedSelection("🔥", summaries: summaries), "🔥")
+    XCTAssertNil(ReactionPeopleFilter.normalizedSelection("👀", summaries: summaries))
+    XCTAssertNil(ReactionPeopleFilter.normalizedSelection("🔥", summaries: []))
+    XCTAssertEqual(
+      ReactionPeopleFilter.filteredParticipants(participants, for: nil).map(\.id),
+      ["me", "alice"]
+    )
+    XCTAssertEqual(
+      ReactionPeopleFilter.filteredParticipants(participants, for: "🔥").map(\.id),
+      ["alice"]
+    )
   }
 
   func testReactionSummaryReadOnlyBadgeTextHidesSingleReactionAndCapsAtTenPlus() {

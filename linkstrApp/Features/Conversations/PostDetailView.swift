@@ -19,8 +19,9 @@ struct PostDetailView: View {
   let isCovered: Bool
   let delete: () -> Void
 
-  enum Sheet: String, Identifiable {
+  enum Sheet: Hashable, Identifiable {
     case emojiPicker
+    case reactionPeople(String)
     case editNote
     case share
 
@@ -137,7 +138,6 @@ struct PostDetailView: View {
     Group {
       if let post {
         watchPost(post)
-          .modifier(ReactionPeoplePresenter(insets: watchInsets) { reactionBreakdown })
           .environment(
             \.watchPanelBackground,
             reduceTransparency
@@ -162,8 +162,12 @@ struct PostDetailView: View {
       await PushNotificationService.shared.clearDeliveredNotifications(sessionID: sessionID, postID: post.rootID)
     }
     .onReceive(NotificationCenter.default.publisher(for: .linkstrWillPresentIncomingLink)) { _ in
-      guard activeSheet == .emojiPicker else { return }
-      activeSheet = nil
+      switch activeSheet {
+      case .emojiPicker, .reactionPeople:
+        activeSheet = nil
+      case .editNote, .share, nil:
+        break
+      }
     }
     .sheet(item: $activeSheet) { sheet in
       switch sheet {
@@ -177,16 +181,19 @@ struct PostDetailView: View {
       case .editNote:
         if let post { EditPostNoteSheet(post: post) }
       case .emojiPicker:
-        emojiPicker
+        LinkstrEmojiPickerSheet(summaries: reactionSummaries, onPick: toggleReaction)
           .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
           .presentationDragIndicator(.visible)
+      case .reactionPeople(let emoji):
+        ReactionPeopleSheet(
+          summaries: reactionSummaries,
+          participants: reactionBreakdown,
+          initialEmoji: emoji
+        )
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
       }
     }
-  }
-
-  private var emojiPicker: some View {
-    LinkstrEmojiPickerSheet(summaries: reactionSummaries, onPick: toggleReaction)
-      .modifier(ReactionPeoplePresenter { reactionBreakdown })
   }
 
   func watchDetails(_ post: SessionMessageEntity) -> some View {
