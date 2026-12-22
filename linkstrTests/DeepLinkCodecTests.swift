@@ -30,28 +30,43 @@ final class DeepLinkCodecTests: XCTestCase {
   @MainActor
   func testDelayedDraftCompletionPreservesAReplacementRequest() throws {
     let handler = DeepLinkHandler()
-    let originalShare = LinkstrDeepLinkCodec.ShareDraft(url: "https://example.com/first")
-    handler.pendingShareDraft = originalShare
-    let finishOriginalShare = { handler.clearShareDraft(matching: originalShare) }
+    let firstShareURL = try XCTUnwrap(
+      LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/same"))
+    XCTAssertTrue(handler.handle(url: firstShareURL))
+    let originalShare = try XCTUnwrap(handler.pendingShareDraft)
+    XCTAssertTrue(handler.isCurrentShareDraft(originalShare))
+
+    // Re-sharing the exact same URL creates a distinct draft identity.
+    XCTAssertTrue(handler.handle(url: firstShareURL))
+    let sameURLReplacement = try XCTUnwrap(handler.pendingShareDraft)
+    XCTAssertEqual(sameURLReplacement.url, originalShare.url)
+    XCTAssertNotEqual(sameURLReplacement.id, originalShare.id)
+    XCTAssertFalse(handler.isCurrentShareDraft(originalShare))
+    XCTAssertTrue(handler.isCurrentShareDraft(sameURLReplacement))
+    handler.clearShareDraft(matching: originalShare)
+    XCTAssertEqual(handler.pendingShareDraft, sameURLReplacement)
+
+    // Replacing with a different URL also preserves the newest draft.
     let latestShare = try XCTUnwrap(
       LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/latest"))
     XCTAssertTrue(handler.handle(url: latestShare))
     let replacementShare = try XCTUnwrap(handler.pendingShareDraft)
-    finishOriginalShare()
+    handler.clearShareDraft(matching: sameURLReplacement)
     XCTAssertEqual(handler.pendingShareDraft, replacementShare)
     handler.clearShareDraft(matching: replacementShare)
     XCTAssertNil(handler.pendingShareDraft)
 
-    let originalSave = LinkstrDeepLinkCodec.MediaSaveDraft(url: "https://example.com/first.mp4")
-    handler.pendingMediaSaveDraft = originalSave
-    let finishOriginalSave = { handler.clearMediaSaveDraft(matching: originalSave) }
-    let latestSave = try XCTUnwrap(
-      LinkstrDeepLinkCodec.makeMediaSaveAppDeepLink(url: "https://example.com/latest.mp4"))
-    XCTAssertTrue(handler.handle(url: latestSave))
-    let replacementSave = try XCTUnwrap(handler.pendingMediaSaveDraft)
-    finishOriginalSave()
-    XCTAssertEqual(handler.pendingMediaSaveDraft, replacementSave)
-    handler.clearMediaSaveDraft(matching: replacementSave)
+    let firstSaveURL = try XCTUnwrap(
+      LinkstrDeepLinkCodec.makeMediaSaveAppDeepLink(url: "https://example.com/same.mp4"))
+    XCTAssertTrue(handler.handle(url: firstSaveURL))
+    let originalSave = try XCTUnwrap(handler.pendingMediaSaveDraft)
+    XCTAssertTrue(handler.handle(url: firstSaveURL))
+    let sameURLSaveReplacement = try XCTUnwrap(handler.pendingMediaSaveDraft)
+    XCTAssertNotEqual(sameURLSaveReplacement.id, originalSave.id)
+    XCTAssertFalse(handler.isCurrentMediaSaveDraft(originalSave))
+    handler.clearMediaSaveDraft(matching: originalSave)
+    XCTAssertEqual(handler.pendingMediaSaveDraft, sameURLSaveReplacement)
+    handler.clearMediaSaveDraft(matching: sameURLSaveReplacement)
     XCTAssertNil(handler.pendingMediaSaveDraft)
   }
 
@@ -71,7 +86,10 @@ final class DeepLinkCodecTests: XCTestCase {
   }
 
   @MainActor
-  private func verifyShareBack(container: UIViewController?, cancelPending: Bool = false) async throws {
+  private func withPresentedShareSheet(
+    container: UIViewController? = nil,
+    body: (UIViewController) async throws -> Void
+  ) async throws {
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
     let window = UIWindow(windowScene: scene)
@@ -94,21 +112,57 @@ final class DeepLinkCodecTests: XCTestCase {
     await withCheckedContinuation { continuation in
       host.present(container ?? shareSheet, animated: false) { continuation.resume() }
     }
-    let handler = DeepLinkHandler()
-    let first = try XCTUnwrap(LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/first"))
-    let latest = try XCTUnwrap(LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/latest"))
-    XCTAssertTrue(handler.handle(url: first))
-    XCTAssertNil(handler.pendingShareDraft)
-    XCTAssertTrue(handler.handle(url: latest))
-    XCTAssertFalse(handler.handle(url: URL(string: "linkstr://share?url=ftp://example.com")!))
-    if cancelPending { handler.clearPendingRoutes() }
+    try await body(host)
+  }
 
-    let completed = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in handler.pendingShareDraft != nil }, object: nil)
-    completed.isInverted = cancelPending
-    await fulfillment(of: [completed], timeout: cancelPending ? 1 : 5)
-    XCTAssertNil(host.presentedViewController)
-    XCTAssertEqual(handler.pendingShareDraft?.url, cancelPending ? nil : "https://example.com/latest")
+  @MainActor
+  private func verifyShareBack(container: UIViewController?, cancelPending: Bool = false) async throws {
+    try await withPresentedShareSheet(container: container) { host in
+      let handler = DeepLinkHandler()
+      let first = try XCTUnwrap(LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/first"))
+      let latest = try XCTUnwrap(LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/latest"))
+      XCTAssertTrue(handler.handle(url: first))
+      XCTAssertNil(handler.pendingShareDraft)
+      XCTAssertTrue(handler.handle(url: latest))
+      XCTAssertFalse(handler.handle(url: URL(string: "linkstr://share?url=ftp://example.com")!))
+      if cancelPending { handler.clearPendingRoutes() }
+
+      let completed = XCTNSPredicateExpectation(
+        predicate: NSPredicate { _, _ in handler.pendingShareDraft != nil }, object: nil)
+      completed.isInverted = cancelPending
+      await fulfillment(of: [completed], timeout: cancelPending ? 1 : 5)
+      XCTAssertNil(host.presentedViewController)
+      XCTAssertEqual(handler.pendingShareDraft?.url, cancelPending ? nil : "https://example.com/latest")
+    }
+  }
+
+  @MainActor
+  func testQueuedReplacementInvalidatesActiveDraftBeforeDismissalCompletes() async throws {
+    let handler = DeepLinkHandler()
+    let shareURL = try XCTUnwrap(LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "https://example.com/same"))
+    XCTAssertTrue(handler.handle(url: shareURL))
+    let originalDraft = try XCTUnwrap(handler.pendingShareDraft)
+    XCTAssertTrue(handler.isCurrentShareDraft(originalDraft))
+
+    try await withPresentedShareSheet { _ in
+      XCTAssertTrue(handler.handle(url: shareURL))
+      XCTAssertEqual(handler.pendingShareDraft, originalDraft)
+      XCTAssertFalse(handler.isCurrentShareDraft(originalDraft))
+      handler.clearShareDraft(matching: originalDraft)
+      XCTAssertEqual(handler.pendingShareDraft, originalDraft)
+
+      let replaced = XCTNSPredicateExpectation(
+        predicate: NSPredicate { _, _ in
+          handler.pendingShareDraft != nil && handler.pendingShareDraft != originalDraft
+        },
+        object: nil
+      )
+      await fulfillment(of: [replaced], timeout: 5)
+      let replacementDraft = try XCTUnwrap(handler.pendingShareDraft)
+      XCTAssertEqual(replacementDraft.url, originalDraft.url)
+      XCTAssertNotEqual(replacementDraft.id, originalDraft.id)
+      XCTAssertTrue(handler.isCurrentShareDraft(replacementDraft))
+    }
   }
 
   func testAppDeepLinkRoundtrip() throws {
@@ -144,15 +198,16 @@ final class DeepLinkCodecTests: XCTestCase {
       LinkstrDeepLinkCodec.makeShareAppDeepLink(url: "example.com/watch")
     )
 
+    let expectedURL = try XCTUnwrap(URL(string: "https://example.com/watch"))
     XCTAssertEqual(
       LinkstrDeepLinkCodec.parseRoute(fromAppDeepLink: deepLink),
-      .share(.init(url: "https://example.com/watch"))
+      .share(expectedURL)
     )
     XCTAssertEqual(
       LinkstrDeepLinkCodec.parseRoute(
         fromAppDeepLink: URL(string: "linkstr://share?url=https%3A%2F%2Fexample.com%2Fwatch&note=ignored")!
       ),
-      .share(.init(url: "https://example.com/watch"))
+      .share(expectedURL)
     )
     XCTAssertNil(LinkstrDeepLinkCodec.webURL(fromInput: deepLink.absoluteString))
   }
@@ -161,9 +216,10 @@ final class DeepLinkCodecTests: XCTestCase {
     let deepLink = try XCTUnwrap(
       LinkstrDeepLinkCodec.makeMediaSaveAppDeepLink(url: "example.com/video.mp4"))
 
+    let expectedURL = try XCTUnwrap(URL(string: "https://example.com/video.mp4"))
     XCTAssertEqual(
       LinkstrDeepLinkCodec.parseRoute(fromAppDeepLink: deepLink),
-      .mediaSave(.init(url: "https://example.com/video.mp4"))
+      .mediaSave(expectedURL)
     )
     XCTAssertNil(LinkstrDeepLinkCodec.webURL(fromInput: deepLink.absoluteString))
   }

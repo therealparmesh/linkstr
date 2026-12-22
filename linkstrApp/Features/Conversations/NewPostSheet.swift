@@ -16,7 +16,11 @@ struct NewPostSheet: View {
       target: sessionEntity, recipients: memberAvatars,
       isReadOnly: !session.isCurrentUserActiveMember(of: sessionEntity),
       link: $link, note: $note,
-      cancel: { dismiss() }, onSent: { _, _ in dismiss() },
+      cancel: { dismiss() },
+      onSent: { _, _ in
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        dismiss()
+      },
       destination: { _ in ShareSelectedSessionRow(session: sessionEntity, memberAvatars: memberAvatars) }
     )
   }
@@ -128,7 +132,6 @@ struct LinkstrShareForm<Destination: View>: View {
       }
       isSending = false
       if result.didSucceed {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
         onSent(id, name)
       } else {
         mutationFeedback.record(errorMessage: result.errorMessage)

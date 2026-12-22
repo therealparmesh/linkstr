@@ -97,7 +97,7 @@ struct ShareMediaSaveView: View {
       )
       .sheet(item: $fileExportItem) { item in
         LocalFileExportSheet(url: item.fileURL) { result in
-          guard deepLinkHandler.pendingMediaSaveDraft == draft, item.requestID == resolutionTaskID,
+          guard deepLinkHandler.isCurrentMediaSaveDraft(draft), item.requestID == resolutionTaskID,
             fileExportItem == nil || fileExportItem?.id == item.id
           else { return }
           fileExportItem = nil
@@ -124,7 +124,7 @@ struct ShareMediaSaveView: View {
     }
   }
 
-  private var resolutionTaskID: String { "\(draft.id)#\(resolutionAttempt)" }
+  private var resolutionTaskID: String { "\(draft.id.uuidString)#\(resolutionAttempt)" }
 
   @ViewBuilder
   private var statusIndicator: some View {
@@ -196,12 +196,12 @@ struct ShareMediaSaveView: View {
   private func performSaveToPhotos(_ target: LocalMediaExportTarget) async {
     do {
       try await target.saveToPhotos()
-      guard !Task.isCancelled, deepLinkHandler.pendingMediaSaveDraft == draft else { return }
+      guard !Task.isCancelled, deepLinkHandler.isCurrentMediaSaveDraft(draft) else { return }
       status = .saved("photos")
       triggerSuccessHaptic()
       deepLinkHandler.clearMediaSaveDraft(matching: draft)
     } catch {
-      guard !Task.isCancelled, deepLinkHandler.pendingMediaSaveDraft == draft else { return }
+      guard !Task.isCancelled, deepLinkHandler.isCurrentMediaSaveDraft(draft) else { return }
       status = .failed(PhotoSaveError.message(for: error))
     }
   }

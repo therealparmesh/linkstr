@@ -10,7 +10,7 @@ final class DeepLinkHandler: ObservableObject {
   @Published private(set) var pendingSharedURL: URL?
   @Published var pendingShareDraft: LinkstrDeepLinkCodec.ShareDraft?
   @Published var pendingMediaSaveDraft: LinkstrDeepLinkCodec.MediaSaveDraft?
-  private(set) var latestRequestID: UUID?
+  private var latestRequestID: UUID?
 
   @discardableResult
   func handle(url: URL) -> Bool {
@@ -22,7 +22,7 @@ final class DeepLinkHandler: ObservableObject {
     latestRequestID = requestID
     let presentRoute = { [weak self] in
       guard let self, self.latestRequestID == requestID else { return }
-      self.present(route)
+      self.present(route, requestID: requestID)
     }
 
     let root = UIApplication.shared.connectedScenes
@@ -56,22 +56,30 @@ final class DeepLinkHandler: ObservableObject {
     controller is UIActivityViewController || controller.children.contains(where: containsActivityController)
   }
 
-  private func present(_ route: LinkstrDeepLinkCodec.Route) {
+  private func present(_ route: LinkstrDeepLinkCodec.Route, requestID: UUID) {
     NotificationCenter.default.post(name: .linkstrWillPresentIncomingLink, object: self)
     switch route {
     case .openURL(let webURL):
       pendingShareDraft = nil
       pendingMediaSaveDraft = nil
       pendingSharedURL = webURL
-    case .share(let draft):
+    case .share(let webURL):
       pendingSharedURL = nil
       pendingMediaSaveDraft = nil
-      pendingShareDraft = draft
-    case .mediaSave(let draft):
+      pendingShareDraft = LinkstrDeepLinkCodec.ShareDraft(url: webURL.absoluteString, id: requestID)
+    case .mediaSave(let webURL):
       pendingSharedURL = nil
       pendingShareDraft = nil
-      pendingMediaSaveDraft = draft
+      pendingMediaSaveDraft = LinkstrDeepLinkCodec.MediaSaveDraft(url: webURL.absoluteString, id: requestID)
     }
+  }
+
+  func isCurrentShareDraft(_ draft: LinkstrDeepLinkCodec.ShareDraft) -> Bool {
+    pendingShareDraft == draft && (latestRequestID == nil || latestRequestID == draft.id)
+  }
+
+  func isCurrentMediaSaveDraft(_ draft: LinkstrDeepLinkCodec.MediaSaveDraft) -> Bool {
+    pendingMediaSaveDraft == draft && (latestRequestID == nil || latestRequestID == draft.id)
   }
 
   func clearSharedLinkDetail() {
@@ -86,12 +94,22 @@ final class DeepLinkHandler: ObservableObject {
   }
 
   func clearShareDraft(matching draft: LinkstrDeepLinkCodec.ShareDraft? = nil) {
-    guard draft == nil || pendingShareDraft == draft else { return }
+    if let draft {
+      guard isCurrentShareDraft(draft) else { return }
+    }
+    if let id = pendingShareDraft?.id, latestRequestID == id {
+      latestRequestID = nil
+    }
     pendingShareDraft = nil
   }
 
   func clearMediaSaveDraft(matching draft: LinkstrDeepLinkCodec.MediaSaveDraft? = nil) {
-    guard draft == nil || pendingMediaSaveDraft == draft else { return }
+    if let draft {
+      guard isCurrentMediaSaveDraft(draft) else { return }
+    }
+    if let id = pendingMediaSaveDraft?.id, latestRequestID == id {
+      latestRequestID = nil
+    }
     pendingMediaSaveDraft = nil
   }
 }

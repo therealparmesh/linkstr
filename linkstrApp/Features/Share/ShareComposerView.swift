@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UIKit
 
 struct ShareComposerView: View {
   @EnvironmentObject private var appSession: AppSession
@@ -60,12 +61,12 @@ struct ShareComposerView: View {
     let destinations = activeSessions
     let selected = destinations.first { $0.sessionID == selectedSessionID }
     let recipients = selected.map { memberAvatars(for: [$0.sessionID])[$0.sessionID, default: []] } ?? []
-    let requestID = deepLinkHandler.latestRequestID
     LinkstrShareForm(
       target: selected, recipients: recipients, link: $link, note: $note,
       cancel: { deepLinkHandler.clearShareDraft(matching: draft) },
       onSent: { id, name in
-        guard deepLinkHandler.latestRequestID == requestID, deepLinkHandler.pendingShareDraft == draft else { return }
+        guard deepLinkHandler.isCurrentShareDraft(draft) else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
         appSession.requestSessionNavigation(to: id)
         LinkstrToast.showSuccess("shared to \(name)")
         deepLinkHandler.clearShareDraft(matching: draft)

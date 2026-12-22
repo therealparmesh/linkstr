@@ -173,12 +173,14 @@ struct RootView: View {
     .fullScreenCover(item: shareDraftBinding) { draft in
       if let ownerPubkey = session.identityService.pubkeyHex {
         ShareComposerView(draft: draft, ownerPubkey: ownerPubkey)
+          .id(draft.id)
       } else {
         EmptyView()
       }
     }
     .fullScreenCover(item: mediaSaveDraftBinding) { draft in
       ShareMediaSaveView(draft: draft)
+        .id(draft.id)
     }
     .environment(toasts)
   }

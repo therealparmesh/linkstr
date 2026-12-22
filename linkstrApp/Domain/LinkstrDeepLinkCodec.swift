@@ -2,25 +2,29 @@ import Foundation
 
 enum LinkstrDeepLinkCodec {
   struct ShareDraft: Identifiable, Equatable {
+    let id: UUID
     let url: String
 
-    var id: String {
-      url
+    init(url: String, id: UUID = UUID()) {
+      self.id = id
+      self.url = url
     }
   }
 
   struct MediaSaveDraft: Identifiable, Equatable {
+    let id: UUID
     let url: String
 
-    var id: String {
-      url
+    init(url: String, id: UUID = UUID()) {
+      self.id = id
+      self.url = url
     }
   }
 
   enum Route: Equatable {
     case openURL(URL)
-    case share(ShareDraft)
-    case mediaSave(MediaSaveDraft)
+    case share(URL)
+    case mediaSave(URL)
   }
 
   private static let urlQueryKey = "url"
@@ -77,9 +81,9 @@ enum LinkstrDeepLinkCodec {
     case appDeepLinkHost:
       return .openURL(webURL)
     case shareDeepLinkHost:
-      return .share(ShareDraft(url: webURL.absoluteString))
+      return .share(webURL)
     case mediaSaveDeepLinkHost:
-      return .mediaSave(MediaSaveDraft(url: webURL.absoluteString))
+      return .mediaSave(webURL)
     default:
       return nil
     }
