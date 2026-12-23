@@ -1,6 +1,6 @@
 # linkstr support
 
-_Last updated: December 22, 2026_
+_Last updated: December 23, 2026_
 
 linkstr is a private link-sharing app built on [Nostr](https://nostr.com). You create or join private sessions, share links inside those sessions, and react with emoji. This page explains how to use the app.
 
@@ -307,7 +307,7 @@ linkstr stores your sessions, posts, reactions, contacts, read and archive choic
 
 In the device keychain, with iOS-controlled protection. Simulator fallback storage is used only when simulator keychain access is unavailable.
 
-Restoring an encrypted database through an iOS system backup also requires its original per-account encryption key, not just the `nsec`. A linkstr backup file can be restored without the source device’s local key. If the key is temporarily unavailable, linkstr keeps the encrypted fields and can read them again when the original key becomes available. It does not generate a replacement key for existing encrypted data or while the persistent store cannot be opened.
+Restoring an encrypted database through an iOS system backup also requires its original per-account encryption key, not just the `nsec`. A linkstr backup file can be restored without the source device’s local key, and replaces unreadable local rows with a fresh key if the previous local encryption key is missing. If keychain access fails at launch (for example while the device is locked), linkstr shows a recovery screen with retry instead of onboarding. If a local encryption key is temporarily unavailable, linkstr keeps the encrypted fields and can read them again when the original key becomes available. It does not generate a replacement key for existing encrypted data or while the persistent store cannot be opened.
 
 In temporary mode, local changes can disappear when you quit. Anything you send to relays can still reach other people. You can log out, but you need to restart with local storage available before you can clear account data or delete the account.
 

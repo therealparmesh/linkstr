@@ -51,7 +51,8 @@ linkstr is built around private sessions, not one-off direct messages. A session
   - `connecting relays…`
   - `starting session…`
 - Boot loads identity from the keychain and registers for remote notifications when allowed.
-- Boot briefly retries identity load before falling back to onboarding, to tolerate transient keychain or protected-data unavailability at launch.
+- Boot briefly retries identity load before finishing startup, to tolerate transient keychain or protected-data unavailability at launch. If keychain access fails rather than reporting no saved account, the app shows a recovery screen with retry instead of onboarding.
+- Creating a new account re-checks keychain first so a late-arriving synced identity is recovered rather than overwritten.
 - Boot uses the shipped default relay set when no relay configuration is persisted.
 - Boot starts the relay runtime once identity is available.
 - Foreground re-entry and protected-data availability events retry identity load when no account is currently active in memory.
@@ -86,7 +87,7 @@ linkstr is built around private sessions, not one-off direct messages. A session
 | Log out and clear local data |        ✓        |         ✓         |          —          |
 | Delete account               |        ✓        |         ✓         |          ✓          |
 
-- "Log out and clear local data" and "Delete account" both remove account-scoped local data: contacts, incoming follows, sessions, session members, membership intervals, posts, session deletion tombstones, reactions, cached media references, and local encryption key material for that owner scope.
+- "Log out and clear local data" and "Delete account" both remove account-scoped local data: contacts, incoming follows, sessions, session members, membership intervals, posts, session deletion tombstones, reactions, cached media references, and device-local encryption key copies for that owner scope. Permanent account deletion also removes iCloud-synced local encryption keys, whereas logging out and clearing local data preserves synced keys for other devices on the same Apple ID.
 - **delete account** opens a scrollable confirmation sheet. **continue** shows the final warning before the destructive action. linkstr first publishes an empty public follow list (`kind:3`), then a Nostr request-to-vanish (`kind:62`). If the second step fails, linkstr keeps the account signed in and warns that a relay already accepted the empty list.
 - "Delete account" does not invalidate the `nsec`; the key remains usable for sign-in later.
 - Account deletion requires persistent local storage and a writable relay. Local cleanup starts only after relay acceptance of both events.
@@ -488,15 +489,16 @@ See [contact synchronization](docs/CONTACTS.md) for persistence and relay behavi
 
 - Local entities are owner-scoped by pubkey. Account scoping is enforced in storage and query paths to prevent cross-account bleed.
 - "Log out (keep local data)" preserves persisted entities so the same account can log back in later.
-- "Log out and clear local data" removes the signed-in account's persisted entities and cache references, and deletes managed files no longer referenced by any retained account.
+- "Log out and clear local data" removes the signed-in account's persisted entities, cache references, and any device-local encryption key copy, and deletes managed files no longer referenced by any retained account. It preserves iCloud-synced local encryption keys so other devices on the same Apple ID keep reading their local databases; permanent account deletion removes synced keys too.
 - If account-scoped local cleanup cannot fully complete, the app surfaces an error instead of reporting a clean success.
 - Sensitive content fields are encrypted at rest with per-owner local keys (aliases, session and member identity values, URLs, notes, metadata, and creator keys).
 - Cached display values retain SwiftData observation of their encrypted fields, so refreshed previews, renamed sessions, edited notes, and contact aliases update visible views without navigation.
 - Newly fetched thumbnails reload visible artwork even when the image replaces an existing file at the same path. A refresh without new artwork keeps a usable saved thumbnail.
 - A thumbnail-loading failure does not discard a successfully fetched preview title, for regular links or social posts.
 - Operational identifiers and timestamps remain plaintext in local storage for indexing and querying.
-- Identity keys remain in the keychain. Keychain accessibility uses `WhenUnlocked` and prefers synchronizable items when available.
+- Identity keys remain in the keychain. Keychain accessibility uses `WhenUnlocked`, prefers synchronizable items deterministically over local copies, and upgrades local items to synchronizable on write while removing stale local duplicates.
 - Keychain replacements update existing items in place. Missing local encryption keys are not regenerated for accounts with stored encrypted data; failed decryptions remain retryable without rewriting that data.
+- Saved APNs logout-fallback tokens are scoped to the current device vendor ID so a phone transfer does not unregister the old device's push token.
 - Simulator fallback key storage is used when the simulator keychain is unavailable.
 
 ### Backup and migration expectations
@@ -507,7 +509,7 @@ Settings’ **create backup** action exports a `.linkstrbackup` file through Fil
 
 Backup files are limited to 128 MiB, 100 saved relays, and 250,000 account records. Restore checks the record count again after merging membership histories and applying deletions, before replacing saved data.
 
-Restore saves the merged records and an encrypted activation marker in one database transaction. Startup finishes interrupted identity/settings activation before connecting to relays. File imports use the destination device's local encryption key; they do not need the source device's local key. Normal relay catch-up then fills any available gaps without republishing restored messages. A file includes only data this device had received and saved, not a raw archive of signed Nostr events or a guarantee that relays retain missing history.
+Restore saves the merged records and an encrypted activation marker in one database transaction. If local encrypted rows for that account exist without their Keychain encryption key (for example after an unencrypted device backup), restore replaces those unreadable rows from the backup file with a fresh local key instead of failing. Startup finishes interrupted identity/settings activation before connecting to relays. File imports use the destination device's local encryption key; they do not need the source device's local key. Normal relay catch-up then fills any available gaps without republishing restored messages. A file includes only data this device had received and saved, not a raw archive of signed Nostr events or a guarantee that relays retain missing history.
 
 - Private aliases and session archive choices sync through NIP-78 addressable events (`kind:30078`), encrypted to self with NIP-44. Each choice has a separate `d` tag under `linkstr/preferences/v1/`; its keyed identifier does not expose the contact or session ID. The public author, app namespace, and event timestamps remain visible to relays.
 - The newest record for each choice wins; NIP-01's lowest event-ID tiebreak applies at equal timestamps. Clearing an alias and unarchiving a session are saved explicitly. Independent choices do not overwrite one another.
