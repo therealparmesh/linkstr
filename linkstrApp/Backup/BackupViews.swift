@@ -39,7 +39,7 @@ struct BackupSection: View {
       .disabled(isPreparing || session.isUsingRecoveryStore)
 
       if let exportError {
-        BackupFailureView(error: exportError, message: "couldn’t save the backup. try again.")
+        BackupFailureView(error: exportError, message: "couldn’t save the backup. try again.", isExport: true)
       }
     }
     .fileExporter(
@@ -185,12 +185,14 @@ private struct RestoreBackupSheet: View {
 private struct BackupFailureView: View {
   let error: Error
   let message: String
+  var isExport = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: LinkstrTheme.compactSpacing) {
-      Text((error as? BackupError)?.errorDescription ?? message)
+      Text((error as? BackupError)?.message(isExport: isExport) ?? message)
         .font(LinkstrTheme.font(.footnote))
         .foregroundStyle(LinkstrTheme.destructive)
+        .fixedSize(horizontal: false, vertical: true)
       if !(error is BackupError) {
         LinkstrDiagnosticDisclosure(details: error.localizedDescription)
       }

@@ -219,6 +219,14 @@ extension BackupTests {
       _ = try await worker.read(file)
       XCTFail("oversized backup was accepted")
     } catch { XCTAssertEqual(error as? BackupError, .tooLarge) }
+    XCTAssertEqual(
+      BackupError.tooLarge.message(isExport: false),
+      "this backup exceeds linkstr’s size limits."
+    )
+    XCTAssertEqual(
+      BackupError.tooLarge.message(isExport: true),
+      "this account exceeds linkstr’s backup size limits. you can still copy your secret key in identity below."
+    )
     do {
       _ = try await worker.read(directory)
       XCTFail("directory was accepted as a backup")

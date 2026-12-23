@@ -148,4 +148,11 @@ enum BackupError: LocalizedError {
     case .conflict: return "this backup conflicts with saved account data. nothing was restored."
     }
   }
+
+  func message(isExport: Bool) -> String {
+    if isExport, self == .tooLarge {
+      return "this account exceeds linkstr’s backup size limits. you can still copy your secret key in identity below."
+    }
+    return errorDescription ?? ""
+  }
 }
