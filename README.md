@@ -1,6 +1,6 @@
 # linkstr
 
-_Last updated: December 22, 2026_
+_Last updated: December 23, 2026_
 
 linkstr is an iOS app for private link sharing on [Nostr](https://nostr.com). You create private sessions, share links with people you trust, react with emojis, and play supported video directly inside the app when a provider allows it.
 
@@ -402,7 +402,7 @@ Embedded web playback allows provider-element fullscreen when supported.
   - YouTube uses its official `/oembed` endpoint for videos, Shorts, and live links (playlists and channels use `LinkPresentation`), and reads page descriptions from `og:description` only.
   - Instagram extracts author and caption metadata without language-specific boilerplate matching.
 - Cached previews record a per-provider local version (`metadataPreviewVersion`, excluded from `.linkstrbackup` files). Missing metadata, missing local thumbnails, and outdated provider preview versions refresh automatically when timeline rows come into view or a post becomes active in the watch view, while unchanged providers do not re-fetch.
-- A preview version upgrade stamps the current version only after a preview fetch succeeds (so offline failures retry after cooldown and unchanged text or artwork does not loop) and can replace or clear stale titles.
+- A preview version upgrade stamps the current version only after a usable preview fetch succeeds (bare provider-name or raw-URL placeholders without artwork are treated as unavailable, so offline and rate-limited failures retry after cooldown while unchanged text or artwork does not loop). A usable fetched title replaces the saved title; a thumbnail-only refresh preserves an already-usable saved title and clears a bare placeholder title so it can retry.
 - Resetting the account session cancels the active preview worker. Its late response cannot update posts or take over the new preview queue.
 - **refresh post** in the watch view’s top-right toolbar clears cached playback, reloads the media with local extraction first, and fetches fresh metadata. Refresh invalidates any older in-flight preview request; obsolete thumbnail writes are cancelled.
 - Refresh clears only that post’s saved playback reference. A downloaded file remains available while another stored post references it.
