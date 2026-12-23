@@ -209,8 +209,10 @@ actor BackupWorker {
       merged = try local.merging(backup)
       missingLocalKey = false
     } catch LocalDataCryptoError.missingKey {
-      // Undecryptable local rows cannot be merged; replace them using the backup and a fresh key.
-      merged = backup
+      // Undecryptable local rows cannot be merged; normalize and replace from the backup with a fresh key.
+      merged = try LinkstrBackup(
+        nsec: backup.nsec, owner: backup.owner, settings: backup.settings
+      ).merging(backup)
       missingLocalKey = true
     }
     let createdFreshKey =

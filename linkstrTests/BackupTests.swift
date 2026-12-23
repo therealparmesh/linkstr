@@ -282,7 +282,10 @@ extension BackupTests {
     try LocalDataCrypto.shared.clearKey(ownerPubkey: backup.owner)
     XCTAssertNil(existingPost.url)
 
-    try await session.restoreBackup(backup)
+    // Verify merge normalization (e.g. synthesizing intervals for legacy pre-interval backups) still runs.
+    var legacyBackup = backup
+    legacyBackup.intervals = []
+    try await session.restoreBackup(legacyBackup)
     XCTAssertEqual(session.identityService.pubkeyHex, backup.owner)
 
     let restored = try XCTUnwrap(
@@ -292,6 +295,11 @@ extension BackupTests {
     XCTAssertEqual(restored.note, "saved note")
     XCTAssertNil(restored.metadataTitle)
     XCTAssertNil(restored.thumbnailURL)
+    let restoredIntervals = try container.mainContext.fetch(
+      FetchDescriptor<SessionMemberIntervalEntity>(
+        predicate: #Predicate { $0.ownerPubkey == backup.owner }
+      ))
+    XCTAssertEqual(restoredIntervals.count, 2)
 
     let retainedOther = try XCTUnwrap(
       fetchMessages(in: container.mainContext).first { $0.ownerPubkey == other.owner }
