@@ -113,31 +113,32 @@ struct YouView: View {
   }
 
   private func profileHeader(npub: String) -> some View {
-    HStack(spacing: LinkstrTheme.rowSpacing) {
-      LinkstrContactAvatar(name: session.currentProfileName, size: 68, seed: npub)
-        .accessibilityHidden(true)
+    Button {
+      syncProfileNameDraft()
+      isEditingProfile = true
+    } label: {
+      HStack(spacing: LinkstrTheme.rowSpacing) {
+        LinkstrContactAvatar(name: session.currentProfileName, size: 68, seed: npub)
+          .accessibilityHidden(true)
 
-      VStack(alignment: .leading, spacing: 0) {
-        Text(session.currentProfileName ?? LinkstrResolvedIdentity.shortenedNPub(npub))
-          .typesettingLanguage(.init(languageCode: .unavailable))
-          .font(LinkstrTheme.font(.title2, weight: .semibold))
-          .foregroundStyle(LinkstrTheme.textPrimary)
-          .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: LinkstrTheme.metaSpacing) {
+          Text(session.currentProfileName ?? LinkstrResolvedIdentity.shortenedNPub(npub))
+            .typesettingLanguage(.init(languageCode: .unavailable))
+            .font(LinkstrTheme.font(.title2, weight: .semibold))
+            .foregroundStyle(LinkstrTheme.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
 
-        Button {
-          syncProfileNameDraft()
-          isEditingProfile = true
-        } label: {
           Text("edit profile")
             .font(LinkstrTheme.font(.subheadline, weight: .semibold))
             .foregroundStyle(LinkstrTheme.accent)
-            .frame(minHeight: LinkstrTheme.minimumInteractiveDimension, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .multilineTextAlignment(.leading)
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(Rectangle())
+      .accessibilityElement(children: .combine)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .buttonStyle(.plain)
   }
 
   private func identitySection(npub: String) -> some View {
