@@ -28,8 +28,7 @@ final class MetadataLifetimeTests: AppSessionTestCase {
       ThumbnailImageCache.shared.removeImage(at: file.path)
       return LinkPreviewData(title: "same title", thumbnailPath: file.path)
     })
-    try session.identityService.createNewIdentity()
-    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    let owner = try signedInOwner(for: session)
     let post = try makePost("thumbnail", owner: owner, context: container.mainContext)
     try post.setMetadata(title: "same title", thumbnailURL: file.path)
     try container.mainContext.save()
@@ -59,8 +58,7 @@ final class MetadataLifetimeTests: AppSessionTestCase {
           release = $0; started.fulfill()
         }
       })
-      try session.identityService.createNewIdentity()
-      let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+      let owner = try signedInOwner(for: session)
       let post = try makePost("manual", owner: owner, context: container.mainContext)
       try post.setMetadata(title: "saved preview", thumbnailURL: nil)
       try container.mainContext.save()
@@ -111,8 +109,7 @@ final class MetadataLifetimeTests: AppSessionTestCase {
         return LinkPreviewData(title: "queued preview", thumbnailPath: nil)
       }
     })
-    try session.identityService.createNewIdentity()
-    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    let owner = try signedInOwner(for: session)
     let posts = try ["old", "new", "queued"].map { try makePost($0, owner: owner, context: container.mainContext) }
     session.refreshMetadataForVisiblePostIfNeeded(posts[0])
     await fulfillment(of: [oldStarted], timeout: asyncExpectationTimeoutSeconds)
@@ -136,6 +133,11 @@ final class MetadataLifetimeTests: AppSessionTestCase {
     XCTAssertTrue(session.enqueuedMetadataStorageIDs.isEmpty)
   }
 
+  private func signedInOwner(for session: AppSession) throws -> String {
+    try session.identityService.createNewIdentity()
+    return try XCTUnwrap(session.identityService.pubkeyHex)
+  }
+
   private func makeSavedThumbnailFile() throws -> URL {
     let url = makeManagedThumbnailURL()
     try Data("thumb".utf8).write(to: url, options: .atomic)
@@ -143,18 +145,13 @@ final class MetadataLifetimeTests: AppSessionTestCase {
   }
 
   private func makePost(
-    _ id: String,
-    owner: String,
-    context: ModelContext,
-    linkType: LinkType = .generic,
-    title: String? = nil,
-    thumbnailPath: String? = nil,
-    previewVersion: Int? = nil
+    _ id: String, owner: String, context: ModelContext, url: String? = nil,
+    linkType: LinkType = .generic, title: String? = nil, thumbnailPath: String? = nil
   ) throws -> SessionMessageEntity {
     let post = try SessionMessageEntity(
       eventID: id, ownerPubkey: owner, conversationID: "session", rootID: id, kind: .root,
-      senderPubkey: owner, url: id, note: nil, timestamp: .now, linkType: linkType,
-      thumbnailURL: thumbnailPath, metadataTitle: title, metadataPreviewVersion: previewVersion
+      senderPubkey: owner, url: url ?? id, note: nil, timestamp: .now, linkType: linkType,
+      thumbnailURL: thumbnailPath, metadataTitle: title
     )
     context.insert(post)
     try context.save()
@@ -169,10 +166,8 @@ extension MetadataLifetimeTests {
       requestedURLs.append(url)
       return LinkPreviewData(title: "Upgraded Creator", thumbnailPath: nil)
     })
-    try session.identityService.createNewIdentity()
-    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    let owner = try signedInOwner(for: session)
     let thumbnail = try makeSavedThumbnailFile()
-
     let twitter = try makePost(
       "twitter", owner: owner, context: container.mainContext, linkType: .twitter,
       title: "Existing Tweet", thumbnailPath: thumbnail.path
@@ -181,7 +176,6 @@ extension MetadataLifetimeTests {
       "instagram", owner: owner, context: container.mainContext, linkType: .instagram,
       title: "Legacy IG", thumbnailPath: thumbnail.path
     )
-
     XCTAssertFalse(session.needsMetadataRefresh(twitter))
     XCTAssertTrue(session.needsMetadataRefresh(instagram))
 
@@ -200,27 +194,28 @@ extension MetadataLifetimeTests {
     XCTAssertEqual(requestedURLs, ["instagram"])
   }
 
-  func testVisibleMetadataUpgradeStampsVersionAndSavesWhenPreviewIsUnchanged() async throws {
+  func testVisibleMetadataUpgradeStampsVersionForUnchangedGenericFallbackTitle() async throws {
     var requestCount = 0
     let (session, container) = try makeSession(fetchLinkPreview: { _ in
       requestCount += 1
-      return LinkPreviewData(title: "Same Title", thumbnailPath: nil)
+      return LinkPreviewData(title: "My Playlist - YouTube", thumbnailPath: nil)
     })
-    try session.identityService.createNewIdentity()
-    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    let owner = try signedInOwner(for: session)
     let thumbnail = try makeSavedThumbnailFile()
     let post = try makePost(
-      "youtube-same", owner: owner, context: container.mainContext, linkType: .youtube,
-      title: "Same Title", thumbnailPath: thumbnail.path
+      "youtube-playlist", owner: owner, context: container.mainContext,
+      url: "https://www.youtube.com/playlist?list=PLabc_X-2", linkType: .youtube,
+      title: "My Playlist - YouTube", thumbnailPath: thumbnail.path
     )
 
     session.refreshMetadataForVisiblePostIfNeeded(post)
     await session.metadataRefreshTask?.value
 
     XCTAssertEqual(requestCount, 1)
-    XCTAssertEqual(post.metadataTitle, "Same Title")
+    XCTAssertEqual(post.metadataTitle, "My Playlist - YouTube")
     XCTAssertEqual(post.thumbnailURL, thumbnail.path)
     XCTAssertEqual(post.metadataPreviewVersion, 2)
+    XCTAssertFalse(session.needsMetadataRefresh(post))
     XCTAssertFalse(container.mainContext.hasChanges)
     XCTAssertNil(session.metadataRefreshRetryAfterByStorageID[post.storageID])
 
@@ -230,20 +225,20 @@ extension MetadataLifetimeTests {
   }
 
   func testVisibleMetadataUpgradeDoesNotStampVersionOnNilOrEmptyPreview() async throws {
+    let responses: [LinkPreviewData?] = [
+      nil,
+      LinkPreviewData(title: "   ", thumbnailPath: nil),
+      LinkPreviewData(title: "Recovered Creator", thumbnailPath: nil)
+    ]
     var requestCount = 0
     let (session, container) = try makeSession(
       metadataRefreshRetryInterval: 60,
       fetchLinkPreview: { _ in
-        requestCount += 1
-        switch requestCount {
-        case 1: return nil
-        case 2: return LinkPreviewData(title: "   ", thumbnailPath: nil)
-        default: return LinkPreviewData(title: "Recovered Creator", thumbnailPath: nil)
-        }
+        defer { requestCount += 1 }
+        return responses[requestCount]
       }
     )
-    try session.identityService.createNewIdentity()
-    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    let owner = try signedInOwner(for: session)
     let thumbnail = try makeSavedThumbnailFile()
     let post = try makePost(
       "tiktok-offline", owner: owner, context: container.mainContext, linkType: .tiktok,
@@ -276,124 +271,128 @@ extension MetadataLifetimeTests {
     XCTAssertNil(session.metadataRefreshRetryAfterByStorageID[post.storageID])
   }
 
-  func testVisibleMetadataUpgradeReplacesOrClearsStaleBadTitle() async throws {
+  func testMetadataRefreshRejectsBareProviderPlaceholderTitles() async throws {
+    let junkByURL = [
+      "https://www.instagram.com/reel/abc/": "Instagram",
+      "https://www.youtube.com/watch?v=aqz-KE-bpKQ": "- YouTube",
+      "https://x.com/jack/status/20": "X"
+    ]
+    let (session, container) = try makeSession(
+      metadataRefreshRetryInterval: 60,
+      fetchLinkPreview: { LinkPreviewData(title: junkByURL[$0], thumbnailPath: nil) }
+    )
+    let owner = try signedInOwner(for: session)
+    let thumbnail = try makeSavedThumbnailFile()
+
+    func check(
+      _ id: String, _ url: String, _ linkType: LinkType, _ existing: String, force: Bool = false
+    ) async throws {
+      let post = try makePost(
+        id, owner: owner, context: container.mainContext, url: url,
+        linkType: linkType, title: existing, thumbnailPath: thumbnail.path
+      )
+      let result = try await session.refreshMetadata(for: post, force: force)
+      XCTAssertEqual(result, .unavailable, id)
+      XCTAssertEqual(post.metadataTitle, existing, id)
+      XCTAssertNil(post.metadataPreviewVersion, id)
+      if !force {
+        XCTAssertGreaterThan(try XCTUnwrap(session.metadataRefreshRetryAfterByStorageID[post.storageID]), .now, id)
+      }
+    }
+    try await check("ig", "https://www.instagram.com/reel/abc/", .instagram, "maya")
+    try await check("yt", "https://www.youtube.com/watch?v=aqz-KE-bpKQ", .youtube, "Big Buck Bunny")
+    try await check("x", "https://x.com/jack/status/20", .twitter, "jack (@jack)", force: true)
+  }
+
+  func testVisibleMetadataUpgradeReplacesTitleAndPreservesUsableTitleOnThumbnailOnlyUpgrade() async throws {
     let replacementThumb = try makeSavedThumbnailFile()
-    let (session, container) = try makeSession(fetchLinkPreview: { url in
-      url == "replace"
-        ? LinkPreviewData(title: "Real Creator", thumbnailPath: nil)
-        : LinkPreviewData(title: nil, thumbnailPath: replacementThumb.path)
-    })
-    try session.identityService.createNewIdentity()
-    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    let tikTokURL = "https://www.tiktok.com/@muse/video/7596114833477537054"
+    let (session, container) = try makeSession(
+      metadataRefreshRetryInterval: 60,
+      fetchLinkPreview: {
+        $0 == tikTokURL
+          ? LinkPreviewData(title: "Muse", thumbnailPath: nil)
+          : LinkPreviewData(title: nil, thumbnailPath: replacementThumb.path)
+      }
+    )
+    let owner = try signedInOwner(for: session)
     let existingThumb = try makeSavedThumbnailFile()
     let replaced = try makePost(
-      "replace", owner: owner, context: container.mainContext, linkType: .tiktok,
+      "replace", owner: owner, context: container.mainContext, url: tikTokURL, linkType: .tiktok,
       title: "Watch the full video now!", thumbnailPath: existingThumb.path
     )
-    let cleared = try makePost(
-      "clear", owner: owner, context: container.mainContext, linkType: .tiktok,
-      title: "Watch the full video now!", thumbnailPath: existingThumb.path
+    let preserved = try makePost(
+      "preserve", owner: owner, context: container.mainContext, url: "https://www.instagram.com/reel/good/",
+      linkType: .instagram, title: "maya", thumbnailPath: existingThumb.path
+    )
+    let clearedJunk = try makePost(
+      "clear-junk", owner: owner, context: container.mainContext, url: "https://www.instagram.com/reel/junk/",
+      linkType: .instagram, title: "Instagram", thumbnailPath: existingThumb.path
     )
 
-    session.refreshMetadataForVisiblePostIfNeeded(replaced)
-    session.refreshMetadataForVisiblePostIfNeeded(cleared)
+    for post in [replaced, preserved, clearedJunk] { session.refreshMetadataForVisiblePostIfNeeded(post) }
     await session.metadataRefreshTask?.value
 
-    XCTAssertEqual(replaced.metadataTitle, "Real Creator")
+    XCTAssertEqual(replaced.metadataTitle, "Muse")
+    XCTAssertEqual(replaced.thumbnailURL, existingThumb.path)
     XCTAssertEqual(replaced.metadataPreviewVersion, 2)
-    XCTAssertNil(cleared.metadataTitle)
-    XCTAssertEqual(cleared.thumbnailURL, replacementThumb.path)
-    XCTAssertEqual(cleared.metadataPreviewVersion, 2)
+    XCTAssertFalse(session.needsMetadataRefresh(replaced))
+
+    XCTAssertEqual(preserved.metadataTitle, "maya")
+    XCTAssertEqual(preserved.thumbnailURL, replacementThumb.path)
+    XCTAssertEqual(preserved.metadataPreviewVersion, 2)
+    XCTAssertFalse(session.needsMetadataRefresh(preserved))
+
+    XCTAssertNil(clearedJunk.metadataTitle)
+    XCTAssertEqual(clearedJunk.thumbnailURL, replacementThumb.path)
+    XCTAssertEqual(clearedJunk.metadataPreviewVersion, 2)
+    XCTAssertTrue(session.needsMetadataRefresh(clearedJunk))
+    XCTAssertGreaterThan(try XCTUnwrap(session.metadataRefreshRetryAfterByStorageID[clearedJunk.storageID]), .now)
   }
 }
 
 final class LinkMetadataRefreshPolicyTests: XCTestCase {
   func testPreviewVersioningRefreshesOnlyUpgradedProvidersUntilStamped() {
     XCTAssertEqual(LinkMetadataRefreshPolicy.baselinePreviewVersion, 1)
-
-    let unchangedProviders: [LinkType] = [.twitter, .rumble, .telegram, .facebook, .generic]
-    for linkType in unchangedProviders {
-      XCTAssertEqual(LinkMetadataRefreshPolicy.currentPreviewVersion(for: linkType), 1, linkType.rawValue)
-      for version: Int? in [nil, 1] {
-        XCTAssertFalse(
-          LinkMetadataRefreshPolicy.needsRefresh(
-            linkType: linkType, title: "Title", thumbnailPath: "/tmp/thumb.png",
-            previewVersion: version, fileExists: { _ in true }
-          ),
-          "\(linkType.rawValue) v\(String(describing: version))"
-        )
-      }
-    }
-
-    let upgradedProviders: [LinkType] = [.tiktok, .youtube, .instagram]
-    for linkType in upgradedProviders {
-      XCTAssertEqual(LinkMetadataRefreshPolicy.currentPreviewVersion(for: linkType), 2, linkType.rawValue)
-      for outdated: Int? in [nil, 1] {
-        XCTAssertTrue(
-          LinkMetadataRefreshPolicy.needsRefresh(
-            linkType: linkType, title: "Title", thumbnailPath: "/tmp/thumb.png",
-            previewVersion: outdated, fileExists: { _ in true }
-          ),
-          "\(linkType.rawValue) v\(String(describing: outdated))"
-        )
-      }
-      XCTAssertFalse(
-        LinkMetadataRefreshPolicy.needsRefresh(
-          linkType: linkType, title: "Title", thumbnailPath: "/tmp/thumb.png",
-          previewVersion: 2, fileExists: { _ in true }
-        ),
-        "\(linkType.rawValue) v2"
+    func needsRefresh(_ linkType: LinkType, version: Int?) -> Bool {
+      LinkMetadataRefreshPolicy.needsRefresh(
+        linkType: linkType, title: "Title", thumbnailPath: "/tmp/thumb.png",
+        previewVersion: version, fileExists: { _ in true }
       )
     }
-  }
 
-  private struct PolicyCase {
-    let label: String
-    let linkType: LinkType
-    let title: String?
-    let path: String?
-    let version: Int?
-    let exists: Bool
-    let expected: Bool
+    for linkType: LinkType in [.twitter, .rumble, .telegram, .facebook, .generic] {
+      XCTAssertEqual(LinkMetadataRefreshPolicy.currentPreviewVersion(for: linkType), 1, linkType.rawValue)
+      for version: Int? in [nil, 1] {
+        XCTAssertFalse(needsRefresh(linkType, version: version), "\(linkType.rawValue) v\(String(describing: version))")
+      }
+    }
+
+    for linkType: LinkType in [.tiktok, .youtube, .instagram] {
+      XCTAssertEqual(LinkMetadataRefreshPolicy.currentPreviewVersion(for: linkType), 2, linkType.rawValue)
+      for outdated: Int? in [nil, 1] {
+        let label = "\(linkType.rawValue) v\(String(describing: outdated))"
+        XCTAssertTrue(needsRefresh(linkType, version: outdated), label)
+      }
+      XCTAssertFalse(needsRefresh(linkType, version: 2), "\(linkType.rawValue) v2")
+    }
   }
 
   func testMissingTitleOrThumbnailPolicyCases() {
-    let cases: [PolicyCase] = [
-      PolicyCase(
-        label: "missing title refreshes", linkType: .generic, title: "   ",
-        path: "/tmp/thumb.png", version: nil, exists: true, expected: true
-      ),
-      PolicyCase(
-        label: "tiktok missing thumbnail refreshes lazily", linkType: .tiktok, title: "creator",
-        path: nil, version: 2, exists: false, expected: true
-      ),
-      PolicyCase(
-        label: "twitter missing thumbnail refreshes lazily", linkType: .twitter, title: "frankie",
-        path: nil, version: nil, exists: false, expected: true
-      ),
-      PolicyCase(
-        label: "generic missing thumbnail skips refresh", linkType: .generic, title: "Example title",
-        path: nil, version: nil, exists: false, expected: false
-      ),
-      PolicyCase(
-        label: "missing file on disk refreshes lazily", linkType: .instagram, title: "Example title",
-        path: "/tmp/thumb.png", version: 2, exists: false, expected: true
-      ),
-      PolicyCase(
-        label: "complete current preview skips refresh", linkType: .twitter, title: "AlphaFox",
-        path: "/tmp/thumb.png", version: nil, exists: true, expected: false
-      )
-    ]
-
-    for testCase in cases {
-      XCTAssertEqual(
-        LinkMetadataRefreshPolicy.needsRefresh(
-          linkType: testCase.linkType, title: testCase.title, thumbnailPath: testCase.path,
-          previewVersion: testCase.version, fileExists: { _ in testCase.exists }
-        ),
-        testCase.expected,
-        testCase.label
+    func needsRefresh(
+      _ linkType: LinkType, title: String? = "Title", path: String? = "/t.png",
+      version: Int? = nil, exists: Bool = true
+    ) -> Bool {
+      LinkMetadataRefreshPolicy.needsRefresh(
+        linkType: linkType, title: title, thumbnailPath: path,
+        previewVersion: version, fileExists: { _ in exists }
       )
     }
+    XCTAssertTrue(needsRefresh(.generic, title: "   "))
+    XCTAssertTrue(needsRefresh(.tiktok, path: nil, version: 2, exists: false))
+    XCTAssertTrue(needsRefresh(.twitter, path: nil, exists: false))
+    XCTAssertFalse(needsRefresh(.generic, path: nil, exists: false))
+    XCTAssertTrue(needsRefresh(.instagram, version: 2, exists: false))
+    XCTAssertFalse(needsRefresh(.twitter))
   }
 }

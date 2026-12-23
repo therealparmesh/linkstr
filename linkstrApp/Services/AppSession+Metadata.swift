@@ -165,11 +165,12 @@ extension AppSession {
     else { return .interrupted }
     defer { updateMetadataRefreshCooldown(for: message) }
     guard let preview else { return .unavailable }
-    return try applyFetchedPreview(preview, to: message)
+    return try applyFetchedPreview(preview, url: url, to: message)
   }
 
   private func applyFetchedPreview(
     _ preview: LinkPreviewData,
+    url: String,
     to message: SessionMessageEntity
   ) throws -> PostPreviewRefreshResult {
     let currentPreviewVersion = LinkMetadataRefreshPolicy.currentPreviewVersion(
@@ -178,12 +179,13 @@ extension AppSession {
       message.metadataPreviewVersion, for: message.linkType)
 
     let currentTitle = LinkMetadataRefreshPolicy.normalizedTitle(message.metadataTitle)
-    let previewTitle = LinkMetadataRefreshPolicy.normalizedTitle(preview.title)
+    let usableCurrentTitle = LinkstrPostPreview.displayTitle(currentTitle, for: url)
+    let previewTitle = LinkstrPostPreview.displayTitle(preview.title, for: url)
     let currentThumbnail = ManagedLocalFileScope.shared.normalizedManagedPath(message.thumbnailURL)
     let previewThumbnail = ManagedLocalFileScope.shared.normalizedManagedPath(preview.thumbnailPath)
     guard previewTitle != nil || previewThumbnail != nil else { return .unavailable }
 
-    let resolvedTitle = isVersionUpgrade ? previewTitle : (previewTitle ?? currentTitle)
+    let resolvedTitle = previewTitle ?? usableCurrentTitle
     let resolvedThumbnail =
       previewThumbnail
       ?? currentThumbnail.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }

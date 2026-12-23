@@ -251,7 +251,7 @@ actor URLMetadataService {
     provider.timeout = URLMetadataTimingDefaults.providerTimeout
     do {
       let metadata = try await provider.startFetchingMetadata(for: url)
-      let title = LinkMetadataRefreshPolicy.normalizedTitle(metadata.title)
+      let title = LinkstrPostPreview.displayTitle(metadata.title, for: url.absoluteString)
       let thumbnailPath = try? await thumbnailPath(for: url, provider: metadata.imageProvider)
       guard title != nil || thumbnailPath != nil else { return nil }
       return LinkPreviewData(title: title, thumbnailPath: thumbnailPath)
