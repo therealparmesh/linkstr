@@ -83,6 +83,11 @@ extension AppSession {
     scheduleNostrStartup(maxAttempts: IdentityLoadRetryDefaults.protectedDataAttempts)
   }
 
+  func retryIdentityRecovery() {
+    guard didFinishBoot else { return }
+    scheduleNostrStartup(maxAttempts: IdentityLoadRetryDefaults.protectedDataAttempts)
+  }
+
   func handlePushDeviceTokenDidChange() {
     schedulePushStateSync()
   }

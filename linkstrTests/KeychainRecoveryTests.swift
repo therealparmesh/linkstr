@@ -173,4 +173,129 @@ final class KeychainRecoveryTests: AppSessionTestCase {
     XCTAssertEqual(post.metadataTitle, "saved title")
     XCTAssertEqual(post.encryptedMetadataTitle, originalTitle)
   }
+
+  func testSynchronizableKeychainPrefersSyncedUpgradesLocalAndScopesDeletion() throws {
+    let harness = InMemoryKeychainHarness()
+    let keychain = harness.makeStore()
+    let local = InMemoryKeychainHarness.EntryKey(account: "k", synchronizable: false)
+    let synced = InMemoryKeychainHarness.EntryKey(account: "k", synchronizable: true)
+
+    // Dual-entry reads deterministically prefer the synchronizable copy.
+    harness.entries[local] = Data("local".utf8)
+    harness.entries[synced] = Data("synced".utf8)
+    XCTAssertEqual(try keychain.get("k"), "synced")
+
+    // Local-only delete preserves the iCloud-synced copy while removing the local duplicate.
+    try keychain.delete("k", includeSynchronizable: false)
+    XCTAssertNil(harness.entries[local])
+    XCTAssertEqual(try keychain.get("k"), "synced")
+
+    // Writing over a local-only key upgrades it to synchronizable and removes the local copy.
+    harness.entries = [local: Data("old-local".utf8)]
+    try keychain.set("upgraded", for: "k")
+    XCTAssertNil(harness.entries[local])
+    XCTAssertEqual(harness.entries[synced], Data("upgraded".utf8))
+
+    // Full delete surfaces a synced-delete failure even if local delete succeeds.
+    harness.entries[local] = Data("shadow".utf8)
+    harness.failSyncedDeleteWith = errSecParam
+    XCTAssertThrowsError(try keychain.delete("k", includeSynchronizable: true))
+    XCTAssertEqual(harness.entries[synced], Data("upgraded".utf8))
+
+    // LocalDataCrypto.clearKey(..., includeSynchronizable: false) keeps the synced encryption key.
+    harness.failSyncedDeleteWith = nil
+    let owner = UUID().uuidString
+    let syncedKey = InMemoryKeychainHarness.EntryKey(
+      account: "local_data_key.\(owner)", synchronizable: true
+    )
+    let crypto = LocalDataCrypto(keychain: keychain)
+    _ = try crypto.encryptString("secret", ownerPubkey: owner)
+    XCTAssertNotNil(harness.entries[syncedKey])
+    try crypto.clearKey(ownerPubkey: owner, includeSynchronizable: false)
+    XCTAssertNotNil(harness.entries[syncedKey])
+    try crypto.clearKey(ownerPubkey: owner, includeSynchronizable: true)
+    XCTAssertNil(harness.entries[syncedKey])
+  }
+
+  func testMissingKeyRestoreRollbackPreservesExistingSyncedKeyAndEvictsFreshKey() throws {
+    let harness = InMemoryKeychainHarness()
+    let keychain = harness.makeStore()
+    let crypto = LocalDataCrypto(keychain: keychain)
+    let existingOwner = UUID().uuidString
+    let existingKey = InMemoryKeychainHarness.EntryKey(
+      account: "local_data_key.\(existingOwner)", synchronizable: true
+    )
+    let rawKey = Data(repeating: 9, count: 32).base64EncodedString()
+    harness.entries[existingKey] = Data(rawKey.utf8)
+
+    XCTAssertFalse(try crypto.prepareFreshKeyForMissingKeyRestore(ownerPubkey: existingOwner))
+    crypto.rollbackFreshKey(ownerPubkey: existingOwner, createdFreshKey: false)
+    XCTAssertEqual(harness.entries[existingKey], Data(rawKey.utf8))
+
+    let freshOwner = UUID().uuidString
+    let freshKey = InMemoryKeychainHarness.EntryKey(
+      account: "local_data_key.\(freshOwner)", synchronizable: true
+    )
+    XCTAssertTrue(try crypto.prepareFreshKeyForMissingKeyRestore(ownerPubkey: freshOwner))
+    XCTAssertNotNil(harness.entries[freshKey])
+    crypto.rollbackFreshKey(ownerPubkey: freshOwner, createdFreshKey: true)
+    XCTAssertNil(harness.entries[freshKey])
+    XCTAssertThrowsError(try crypto.encryptString("blocked", ownerPubkey: freshOwner))
+
+    #if targetEnvironment(simulator)
+      let unentitled = KeychainStore(
+        service: "linkstrTests.\(UUID().uuidString)",
+        trySynchronizable: false,
+        copyMatching: { _, _ in errSecMissingEntitlement }
+      )
+      XCTAssertNil(try unentitled.get("missing"))
+    #endif
+  }
+}
+
+private final class InMemoryKeychainHarness {
+  struct EntryKey: Hashable {
+    let account: String
+    let synchronizable: Bool
+  }
+
+  var entries: [EntryKey: Data] = [:]
+  var failSyncedDeleteWith: OSStatus?
+
+  private func entryKey(from query: CFDictionary) -> EntryKey {
+    let dict = query as NSDictionary
+    return EntryKey(
+      account: dict[kSecAttrAccount] as? String ?? "",
+      synchronizable: (dict[kSecAttrSynchronizable] as? Bool) == true
+    )
+  }
+
+  func makeStore() -> KeychainStore {
+    KeychainStore(
+      service: "linkstrTests.\(UUID().uuidString)",
+      trySynchronizable: true,
+      updateItem: { [self] query, attributes in
+        let key = entryKey(from: query)
+        guard entries[key] != nil else { return errSecItemNotFound }
+        entries[key] = (attributes as NSDictionary)[kSecValueData] as? Data
+        return errSecSuccess
+      },
+      addItem: { [self] query, _ in
+        let key = entryKey(from: query)
+        if entries[key] != nil { return errSecDuplicateItem }
+        entries[key] = (query as NSDictionary)[kSecValueData] as? Data
+        return errSecSuccess
+      },
+      copyMatching: { [self] query, result in
+        guard let data = entries[entryKey(from: query)] else { return errSecItemNotFound }
+        result?.pointee = data as CFData
+        return errSecSuccess
+      },
+      deleteItem: { [self] query in
+        let key = entryKey(from: query)
+        if key.synchronizable, let status = failSyncedDeleteWith { return status }
+        return entries.removeValue(forKey: key) == nil ? errSecItemNotFound : errSecSuccess
+      }
+    )
+  }
 }

@@ -51,4 +51,86 @@ final class IdentityServiceTests: AppSessionTestCase {
       }
     }
   }
+
+  func testBootIdentityFailureBlocksAccountOverwriteUntilRetryRecovers() async throws {
+    let keypair = try TestKeyMaterialFactory.makeKeypair()
+    var result: IdentityService.LoadResult = .failed
+    let (session, _) = try makeSession(
+      loadIdentity: { identityService in
+        guard result == .loaded else { return result }
+        try? identityService.importNsec(keypair.privateKey.nsec)
+        return .loaded
+      },
+      identityRetryDelayNanoseconds: 0,
+      skipPersistedFollowListStateLoad: true
+    )
+
+    await session.boot()
+    await session.nostrStartupTask?.value
+    XCTAssertFalse(session.hasIdentity)
+    XCTAssertNotNil(session.identityLoadError)
+
+    session.createAccount()
+    XCTAssertNil(session.identityService.keypair)
+    XCTAssertNil(session.pendingCreatedAccountNsec)
+
+    result = .loaded
+    session.retryIdentityRecovery()
+    await session.nostrStartupTask?.value
+    XCTAssertNil(session.identityLoadError)
+    XCTAssertTrue(session.hasIdentity)
+    XCTAssertEqual(session.identityService.pubkeyHex, keypair.publicKey.hex)
+  }
+
+  func testCreateAccountRecoversLateArrivingKeychainIdentityWithoutOverwriting() async throws {
+    let keypair = try TestKeyMaterialFactory.makeKeypair()
+    var syncedIdentityAvailable = false
+    let (session, _) = try makeSession(
+      loadIdentity: { identityService in
+        guard syncedIdentityAvailable else { return .missing }
+        try? identityService.importNsec(keypair.privateKey.nsec)
+        return .loaded
+      },
+      identityRetryDelayNanoseconds: 0,
+      skipPersistedFollowListStateLoad: true
+    )
+
+    await session.boot()
+    await session.nostrStartupTask?.value
+    XCTAssertFalse(session.hasIdentity)
+    XCTAssertNil(session.identityLoadError)
+
+    syncedIdentityAvailable = true
+    session.createAccount()
+    XCTAssertTrue(session.hasIdentity)
+    XCTAssertEqual(session.identityService.pubkeyHex, keypair.publicKey.hex)
+    XCTAssertNil(session.pendingCreatedAccountNsec)
+  }
+
+  func testSupersedingIdentityRetryRecoversWhilePreviousRetryIsSleeping() async throws {
+    let keypair = try TestKeyMaterialFactory.makeKeypair()
+    var result: IdentityService.LoadResult = .failed
+    let (session, _) = try makeSession(
+      loadIdentity: { identityService in
+        guard result == .loaded else { return result }
+        try? identityService.importNsec(keypair.privateKey.nsec)
+        return .loaded
+      },
+      identityRetryDelayNanoseconds: 500_000_000,
+      skipPersistedFollowListStateLoad: true
+    )
+
+    session.didFinishBoot = true
+    session.beginForegroundCycle()
+    session.scheduleNostrStartup(maxAttempts: 2)
+    await Task.yield()
+
+    result = .loaded
+    session.handleProtectedDataDidBecomeAvailable()
+    await session.nostrStartupTask?.value
+
+    XCTAssertTrue(session.hasIdentity)
+    XCTAssertNil(session.identityLoadError)
+    XCTAssertEqual(session.identityService.pubkeyHex, keypair.publicKey.hex)
+  }
 }

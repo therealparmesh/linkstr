@@ -19,11 +19,22 @@ extension AppSession {
   }
 
   func restoreBackup(_ backup: LinkstrBackup) async throws {
-    guard !isUsingRecoveryStore, !isBooting, !isRestoringBackup, restoreRecoveryError == nil else {
+    guard !isUsingRecoveryStore, !isBooting, !isRestoringBackup,
+      restoreRecoveryError == nil, identityLoadError == nil
+    else {
       throw BackupError.unavailable
     }
-    guard identityService.keypair == nil, try !identityService.hasStoredIdentity() else {
+    guard identityService.keypair == nil else { throw BackupError.signedIn }
+    switch loadIdentityForCurrentProcess() {
+    case .loaded:
+      refreshIdentityState()
+      scheduleNostrStartup(maxAttempts: IdentityLoadRetryDefaults.activeAttempts)
       throw BackupError.signedIn
+    case .failed:
+      recordIdentityLoadFailure()
+      throw BackupError.unavailable
+    case .missing:
+      break
     }
     guard Keypair(nsec: backup.nsec) != nil else { throw IdentityError.invalidNsec }
     isRestoringBackup = true

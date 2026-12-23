@@ -42,28 +42,37 @@ extension AppSession {
     retryDelayNanoseconds: UInt64
   ) async {
     guard hasIdentity == false else { return }
-    guard !isRetryingIdentityLoad else { return }
 
-    isRetryingIdentityLoad = true
-    defer { isRetryingIdentityLoad = false }
-
+    identityLoadRetryGeneration += 1
+    let generation = identityLoadRetryGeneration
     let attemptCount = max(1, maxAttempts)
+    var lastResult: IdentityService.LoadResult = .missing
     for attempt in 1...attemptCount {
-      guard !isRestoringBackup, restoreRecoveryError == nil, !Task.isCancelled else { return }
-      let loadResult = loadIdentityForCurrentProcess()
+      guard !isRestoringBackup, restoreRecoveryError == nil, !Task.isCancelled,
+        generation == identityLoadRetryGeneration
+      else { return }
+      lastResult = loadIdentityForCurrentProcess()
       refreshIdentityState()
-      guard hasIdentity == false else { return }
-      guard attempt < attemptCount else { return }
-
-      switch loadResult {
-      case .loaded:
+      guard hasIdentity == false else {
+        identityLoadError = nil
         return
-      case .missing, .failed:
-        break
       }
-
+      guard attempt < attemptCount, lastResult != .loaded else { break }
       try? await Task.sleep(nanoseconds: retryDelayNanoseconds)
     }
+
+    guard !Task.isCancelled, generation == identityLoadRetryGeneration else { return }
+    switch lastResult {
+    case .loaded, .missing:
+      identityLoadError = nil
+    case .failed:
+      recordIdentityLoadFailure()
+    }
+  }
+
+  func recordIdentityLoadFailure() {
+    identityLoadError =
+      identityService.lastLoadError ?? KeychainStoreError.readFailed(errSecInteractionNotAllowed).localizedDescription
   }
 
   func makeLocalEventID() -> String {
@@ -110,6 +119,7 @@ extension AppSession {
     }
     if contactDiscovery.owner != identityService.pubkeyHex { contactDiscovery.reset() }
     hasIdentity = identityService.keypair != nil
+    if hasIdentity { identityLoadError = nil }
     guard let ownerPubkey = identityService.pubkeyHex else {
       resetPushSyncState()
       resetFollowListStateInMemory()

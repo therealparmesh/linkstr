@@ -10,6 +10,7 @@ final class IdentityService: ObservableObject {
   }
 
   @Published private(set) var keypair: Keypair?
+  private(set) var lastLoadError: String?
 
   private let keychain = KeychainStore.shared
   private let keychainKey = "nostr_nsec"
@@ -27,17 +28,21 @@ final class IdentityService: ObservableObject {
     do {
       guard let nsec = try keychain.get(keychainKey) else {
         keypair = nil
+        lastLoadError = nil
         return .missing
       }
       guard let keypair = Keypair(nsec: nsec) else {
         self.keypair = nil
+        lastLoadError = "stored account key is invalid."
         NSLog("Failed loading identity: stored account key is invalid.")
         return .failed
       }
       self.keypair = keypair
+      lastLoadError = nil
       return .loaded
     } catch {
       keypair = nil
+      lastLoadError = error.localizedDescription
       NSLog("Failed loading identity: \(error.localizedDescription)")
       return .failed
     }
@@ -49,10 +54,7 @@ final class IdentityService: ObservableObject {
     }
     try keychain.set(keypair.privateKey.nsec, for: keychainKey)
     self.keypair = keypair
-  }
-
-  func hasStoredIdentity() throws -> Bool {
-    try keychain.get(keychainKey) != nil
+    lastLoadError = nil
   }
 
   func createNewIdentity() throws {
@@ -61,6 +63,7 @@ final class IdentityService: ObservableObject {
     }
     try keychain.set(keypair.privateKey.nsec, for: keychainKey)
     self.keypair = keypair
+    lastLoadError = nil
   }
 
   func revealNsec() throws -> String {
@@ -73,6 +76,7 @@ final class IdentityService: ObservableObject {
   func clearIdentity() throws {
     try keychain.delete(keychainKey)
     keypair = nil
+    lastLoadError = nil
   }
 }
 

@@ -72,11 +72,15 @@ struct RootView: View {
   private var canPresentShareComposer: Bool {
     session.didFinishBoot
       && !session.shouldShowOnboarding
+      && session.identityLoadError == nil
       && session.identityService.pubkeyHex != nil
   }
 
   private var canPresentMediaSave: Bool {
-    session.didFinishBoot && !session.isRestoringBackup && session.restoreRecoveryError == nil
+    session.didFinishBoot
+      && !session.isRestoringBackup
+      && session.restoreRecoveryError == nil
+      && session.identityLoadError == nil
   }
 
   var body: some View {
@@ -95,6 +99,16 @@ struct RootView: View {
         } else if !session.didFinishBoot {
           LinkstrBootLoadingView(statusMessage: session.bootStatusMessage)
             .transition(.opacity)
+        } else if let error = session.identityLoadError {
+          LinkstrStorageRecoveryView(
+            title: "account unavailable",
+            message: "linkstr couldn’t read your saved account from keychain. unlock your device and retry.",
+            diagnostics: error,
+            primaryActionTitle: "retry",
+            onPrimaryAction: { session.retryIdentityRecovery() },
+            secondaryActionTitle: nil,
+            onSecondaryAction: nil
+          )
         } else if session.shouldShowOnboarding {
           OnboardingView()
             .transition(.opacity)

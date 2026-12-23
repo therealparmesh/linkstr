@@ -253,6 +253,71 @@ extension BackupTests {
     _ = try await worker.restore(exported, in: container)
     XCTAssertEqual(try fetchMessages(in: container.mainContext).map(\.eventID), ["root-post"])
   }
+
+  func testRestoreReplacesUnreadableLocalDataWhenEncryptionKeyIsMissing() async throws {
+    let (session, container) = try makeSession()
+    let backup = try populatedBackup()
+    let other = try populatedBackup()
+    let worker = BackupWorker()
+    defer {
+      try? LocalDataCrypto.shared.clearKey(ownerPubkey: backup.owner)
+      try? LocalDataCrypto.shared.clearKey(ownerPubkey: other.owner)
+    }
+
+    _ = try await worker.restore(other, in: container)
+    try await worker.finishActivation(owner: other.owner, in: container)
+    _ = try await worker.restore(backup, in: container)
+    try await worker.finishActivation(owner: backup.owner, in: container)
+    let existingPost = try XCTUnwrap(
+      fetchMessages(in: container.mainContext).first { $0.ownerPubkey == backup.owner }
+    )
+    try existingPost.setMetadata(
+      title: "stale title",
+      thumbnailURL: "https://example.com/stale.jpg",
+      previewVersion: 2
+    )
+    try container.mainContext.save()
+
+    // Simulate an unencrypted device backup restore: local encrypted rows exist without their key.
+    try LocalDataCrypto.shared.clearKey(ownerPubkey: backup.owner)
+    XCTAssertNil(existingPost.url)
+
+    try await session.restoreBackup(backup)
+    XCTAssertEqual(session.identityService.pubkeyHex, backup.owner)
+
+    let restored = try XCTUnwrap(
+      fetchMessages(in: container.mainContext).first { $0.ownerPubkey == backup.owner }
+    )
+    XCTAssertEqual(restored.url, "https://example.com/post")
+    XCTAssertEqual(restored.note, "saved note")
+    XCTAssertNil(restored.metadataTitle)
+    XCTAssertNil(restored.thumbnailURL)
+
+    let retainedOther = try XCTUnwrap(
+      fetchMessages(in: container.mainContext).first { $0.ownerPubkey == other.owner }
+    )
+    XCTAssertEqual(retainedOther.url, "https://example.com/post")
+  }
+
+  func testRestoreBackupRecoversLateArrivingKeychainIdentity() async throws {
+    let existing = try TestKeyMaterialFactory.makeKeypair()
+    let incoming = try populatedBackup()
+    let (session, _) = try makeSession(
+      loadIdentity: { identityService in
+        try? identityService.importNsec(existing.privateKey.nsec)
+        return .loaded
+      },
+      skipPersistedFollowListStateLoad: true
+    )
+
+    do {
+      try await session.restoreBackup(incoming)
+      XCTFail("expected restoreBackup to reject while stored identity exists")
+    } catch BackupError.signedIn {}
+
+    XCTAssertTrue(session.hasIdentity)
+    XCTAssertEqual(session.identityService.pubkeyHex, existing.publicKey.hex)
+  }
 }
 
 extension BackupTests {

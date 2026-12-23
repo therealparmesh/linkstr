@@ -5,10 +5,23 @@ import NostrSDK
 
 extension AppSession {
   func createAccount() {
-    guard !isRestoringBackup, restoreRecoveryError == nil else { return }
+    guard !isRestoringBackup, restoreRecoveryError == nil, identityLoadError == nil else { return }
     guard identityService.keypair == nil else {
       refreshIdentityState()
       return
+    }
+
+    switch loadIdentityForCurrentProcess() {
+    case .loaded:
+      refreshIdentityState()
+      composeError = nil
+      scheduleNostrStartup(maxAttempts: IdentityLoadRetryDefaults.activeAttempts)
+      return
+    case .failed:
+      recordIdentityLoadFailure()
+      return
+    case .missing:
+      identityLoadError = nil
     }
 
     do {
@@ -54,7 +67,7 @@ extension AppSession {
   }
 
   func importNsec(_ nsec: String) {
-    guard !isRestoringBackup, restoreRecoveryError == nil else { return }
+    guard !isRestoringBackup, restoreRecoveryError == nil, identityLoadError == nil else { return }
     contactMutations.cancel()
     reactionMutations.cancel()
     do {
@@ -91,7 +104,7 @@ extension AppSession {
 
     if let ownerPubkey, clearLocalData {
       do {
-        try clearLocalAccountData(ownerPubkey: ownerPubkey)
+        try clearLocalAccountData(ownerPubkey: ownerPubkey, clearSyncedEncryptionKey: false)
       } catch {
         composeError =
           "signed out, but some local data could not be removed. \(error.localizedDescription)"
@@ -159,7 +172,7 @@ extension AppSession {
       return false
     }
     do {
-      try clearLocalAccountData(ownerPubkey: ownerPubkey)
+      try clearLocalAccountData(ownerPubkey: ownerPubkey, clearSyncedEncryptionKey: true)
     } catch {
       composeError =
         "account deletion finished, but some local data could not be removed. \(error.localizedDescription)"
@@ -175,7 +188,7 @@ extension AppSession {
     return false
   }
 
-  func clearLocalAccountData(ownerPubkey: String) throws {
+  func clearLocalAccountData(ownerPubkey: String, clearSyncedEncryptionKey: Bool = false) throws {
     guard !isUsingRecoveryStore else {
       throw LocalAccountCleanupError(failures: [
         "couldn't open local storage. retry startup before removing account data."
@@ -212,7 +225,10 @@ extension AppSession {
     if !failures.isEmpty {
       throw LocalAccountCleanupError(failures: failures)
     }
-    try LocalDataCrypto.shared.clearKey(ownerPubkey: ownerPubkey)
+    try LocalDataCrypto.shared.clearKey(
+      ownerPubkey: ownerPubkey,
+      includeSynchronizable: clearSyncedEncryptionKey
+    )
   }
 }
 

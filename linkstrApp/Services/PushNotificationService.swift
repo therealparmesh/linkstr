@@ -16,18 +16,55 @@ final class PushNotificationService: NSObject, ObservableObject {
   private var registrationEnabled = false
   private(set) var deviceTokenHex: String?
   private var tokenKey: String { "lastPushToken." + apnsEnvironment }
+  private var tokenVendorKey: String { "lastPushTokenVendor." + apnsEnvironment }
 
-  // Never register with a saved token. It is only for logout before APNs calls back.
+  // Never register with a saved token. It is only for logout before APNs calls back on this device.
   func stopReceivingNotifications() -> String? {
     guard !ProcessInfo.isTestHost else { return nil }
     registrationEnabled = false
-    let token = deviceTokenHex ?? UserDefaults.standard.string(forKey: tokenKey)
+    let token =
+      deviceTokenHex
+      ?? Self.savedDeviceToken(
+        defaults: .standard,
+        tokenKey: tokenKey,
+        vendorKey: tokenVendorKey,
+        currentVendorID: UIDevice.current.identifierForVendor?.uuidString
+      )
     UserDefaults.standard.removeObject(forKey: tokenKey)
+    UserDefaults.standard.removeObject(forKey: tokenVendorKey)
     deviceTokenHex = nil
     pendingNavigation = nil
     UIApplication.shared.unregisterForRemoteNotifications()
     UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     return token
+  }
+
+  static func saveDeviceToken(
+    _ tokenHex: String,
+    defaults: UserDefaults,
+    tokenKey: String,
+    vendorKey: String,
+    currentVendorID: String?
+  ) {
+    guard let currentVendorID, !currentVendorID.isEmpty else {
+      defaults.removeObject(forKey: tokenKey)
+      defaults.removeObject(forKey: vendorKey)
+      return
+    }
+    defaults.set(tokenHex, forKey: tokenKey)
+    defaults.set(currentVendorID, forKey: vendorKey)
+  }
+
+  static func savedDeviceToken(
+    defaults: UserDefaults,
+    tokenKey: String,
+    vendorKey: String,
+    currentVendorID: String?
+  ) -> String? {
+    guard let currentVendorID, !currentVendorID.isEmpty,
+      defaults.string(forKey: vendorKey) == currentVendorID
+    else { return nil }
+    return defaults.string(forKey: tokenKey)
   }
 
   // Keep the latest tap until the app's root view is ready, including cold launch.
@@ -112,7 +149,15 @@ final class PushNotificationService: NSObject, ObservableObject {
     let nextTokenHex = token.map { String(format: "%02x", $0) }.joined()
     guard deviceTokenHex != nextTokenHex else { return }
     deviceTokenHex = nextTokenHex
-    if !ProcessInfo.isTestHost { UserDefaults.standard.set(nextTokenHex, forKey: tokenKey) }
+    if !ProcessInfo.isTestHost {
+      Self.saveDeviceToken(
+        nextTokenHex,
+        defaults: .standard,
+        tokenKey: tokenKey,
+        vendorKey: tokenVendorKey,
+        currentVendorID: UIDevice.current.identifierForVendor?.uuidString
+      )
+    }
     NotificationCenter.default.post(name: .linkstrPushDeviceTokenDidChange, object: nil)
   }
 

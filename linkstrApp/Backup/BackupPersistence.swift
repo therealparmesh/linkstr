@@ -27,19 +27,21 @@ extension LinkstrBackup {
     }
   }
 
-  func replaceAccount(in context: ModelContext) throws -> Set<URL> {
+  func replaceAccount(in context: ModelContext, reuseCachedMetadata: Bool = true) throws -> Set<URL> {
     let owner = owner
     let existingPosts = try context.fetch(
       FetchDescriptor<SessionMessageEntity>(
         predicate: #Predicate {
           $0.ownerPubkey == owner
         }))
-    let cachedPosts = Dictionary(uniqueKeysWithValues: existingPosts.map { ($0.eventID, CachedPost($0)) })
+    let cachedPosts =
+      reuseCachedMetadata
+      ? Dictionary(uniqueKeysWithValues: existingPosts.map { ($0.eventID, CachedPost($0)) })
+      : [:]
     let files = Set(
       existingPosts.flatMap { row in
-        [row.thumbnailURL, row.cachedMediaPath].compactMap {
-          ManagedLocalFileScope.shared.managedFileURL(fromPath: $0)
-        }
+        let paths = reuseCachedMetadata ? [row.thumbnailURL, row.cachedMediaPath] : [row.cachedMediaPath]
+        return paths.compactMap { ManagedLocalFileScope.shared.managedFileURL(fromPath: $0) }
       })
     try deleteRecords(in: context)
     let state = AccountStateEntity(ownerPubkey: owner)
@@ -199,15 +201,32 @@ actor BackupWorker {
     context.autosaveEnabled = false
     let snapshot = try BackupSnapshot(
       context: context, nsec: backup.nsec, owner: backup.owner, settings: backup.settings)
-    let local = try snapshot.decrypted()
-    try local.validate()
-    let merged = try local.merging(backup)
+    let merged: LinkstrBackup
+    let missingLocalKey: Bool
     do {
-      let files = try merged.replaceAccount(in: context)
+      let local = try snapshot.decrypted()
+      try local.validate()
+      merged = try local.merging(backup)
+      missingLocalKey = false
+    } catch LocalDataCryptoError.missingKey {
+      // Undecryptable local rows cannot be merged; replace them using the backup and a fresh key.
+      merged = backup
+      missingLocalKey = true
+    }
+    let createdFreshKey =
+      missingLocalKey
+      ? try LocalDataCrypto.shared.prepareFreshKeyForMissingKeyRestore(ownerPubkey: backup.owner)
+      : false
+    do {
+      let files = try merged.replaceAccount(in: context, reuseCachedMetadata: !missingLocalKey)
       try context.save()
       return files
     } catch {
       context.rollback()
+      if missingLocalKey {
+        LocalDataCrypto.shared.rollbackFreshKey(
+          ownerPubkey: backup.owner, createdFreshKey: createdFreshKey)
+      }
       throw error
     }
   }

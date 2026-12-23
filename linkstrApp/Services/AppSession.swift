@@ -199,6 +199,7 @@ final class AppSession: ObservableObject {
   let backupWorker = BackupWorker()
   @Published var isRestoringBackup = false
   @Published var restoreRecoveryError: String?
+  @Published var identityLoadError: String?
   @Published var didRestoreBackup = false
   let contactMutations = MutationQueue()
   let reactionMutations = MutationQueue()
@@ -246,7 +247,7 @@ final class AppSession: ObservableObject {
   var isDrainingPendingIncomingMessages = false
   var membershipCache: [String: SessionMembership] = [:]
   var isBooting = false
-  var isRetryingIdentityLoad = false
+  var identityLoadRetryGeneration = 0
   var lastRegisteredPushDeviceSignature: String?
   var lastSyncedPushArchiveState: (ownerPubkey: String, state: PushArchiveState)?
   var pushStateSyncTask: Task<Void, Never>?

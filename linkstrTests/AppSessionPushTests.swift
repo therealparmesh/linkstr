@@ -83,6 +83,58 @@ final class AppSessionPushTests: AppSessionTestCase {
     XCTAssertNil(request.emoji)
   }
 
+  func testSavedPushTokenIgnoresTokenTransferredFromAnotherDevice() throws {
+    let suite = "linkstrTests.pushToken.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let tokenKey = "lastPushToken.production"
+    let vendorKey = "lastPushTokenVendor.production"
+    PushNotificationService.saveDeviceToken(
+      "old-phone-token",
+      defaults: defaults,
+      tokenKey: tokenKey,
+      vendorKey: vendorKey,
+      currentVendorID: "device-a"
+    )
+    XCTAssertEqual(
+      PushNotificationService.savedDeviceToken(
+        defaults: defaults,
+        tokenKey: tokenKey,
+        vendorKey: vendorKey,
+        currentVendorID: "device-a"
+      ),
+      "old-phone-token"
+    )
+    XCTAssertNil(
+      PushNotificationService.savedDeviceToken(
+        defaults: defaults,
+        tokenKey: tokenKey,
+        vendorKey: vendorKey,
+        currentVendorID: "device-b"
+      )
+    )
+    XCTAssertNil(
+      PushNotificationService.savedDeviceToken(
+        defaults: defaults,
+        tokenKey: tokenKey,
+        vendorKey: vendorKey,
+        currentVendorID: nil
+      )
+    )
+
+    // Legacy untagged saved tokens are ignored rather than risking unregistering another device.
+    defaults.removeObject(forKey: vendorKey)
+    XCTAssertNil(
+      PushNotificationService.savedDeviceToken(
+        defaults: defaults,
+        tokenKey: tokenKey,
+        vendorKey: vendorKey,
+        currentVendorID: "device-a"
+      )
+    )
+  }
+
   func testToggleReactionAwaitingRelayEnqueuesOnlyActiveReactionPush() async throws {
     var captured: PushEnqueueRequest?
     let enqueueExpectation = expectation(description: "enqueue new reaction push")
