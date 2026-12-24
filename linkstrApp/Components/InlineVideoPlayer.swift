@@ -17,6 +17,7 @@ struct InlineVideoPlayer: View {
   var isCovered = false
   var watchBottomInset: CGFloat = 0
   var watchVideoInsets: EdgeInsets?
+  var watchLoadingInsets = EdgeInsets()
   var onWatchControlsHeightChange: (CGFloat) -> Void = { _ in }
   @State private var player: AVPlayer?
   @State private var statusObservation: NSKeyValueObservation?
@@ -42,6 +43,10 @@ struct InlineVideoPlayer: View {
             }
           }
           .scopedPlaybackAudioSession()
+        } else if immersive {
+          WatchContentArea(topInset: watchLoadingInsets.top, bottomInset: watchLoadingInsets.bottom) { _ in
+            LinkstrMediaLoadingView()
+          }
         } else {
           LinkstrMediaLoadingView()
         }

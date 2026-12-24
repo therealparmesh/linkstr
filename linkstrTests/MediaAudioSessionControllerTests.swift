@@ -1,4 +1,6 @@
 import AVFoundation
+import SwiftUI
+import UIKit
 import XCTest
 
 @testable import linkstr
@@ -166,5 +168,65 @@ private final class FakeMediaAudioSessionBackend: MediaAudioSessionController.Ba
     if active, failActivation {
       throw Failure.activationFailed
     }
+  }
+}
+
+@MainActor
+final class WatchMediaLoadingLayoutTests: XCTestCase {
+  func testImmersiveInlineVideoLoadingMatchesWatchContentAreaCenter() throws {
+    let insets = EdgeInsets(top: 118, leading: 0, bottom: 186, trailing: 0)
+    let media = PlayableMedia(
+      playbackURL: FileManager.default.temporaryDirectory.appendingPathComponent("missing-watch-spinner-test.mp4"),
+      headers: [:],
+      isLocalFile: true
+    )
+
+    let area = try spinnerPlacement(
+      for: WatchContentArea(topInset: insets.top, bottomInset: insets.bottom) { _ in
+        LinkstrMediaLoadingView()
+      }
+    )
+    let player = try spinnerPlacement(
+      for: InlineVideoPlayer(
+        media: media,
+        isShowingFullscreenPlayer: .constant(false),
+        toggleVideoFit: {},
+        immersive: true,
+        watchLoadingInsets: insets
+      )
+    )
+
+    XCTAssertEqual(player.center.x, area.center.x, accuracy: 0.5)
+    XCTAssertEqual(player.center.y, area.center.y, accuracy: 0.5)
+    XCTAssertLessThan(player.center.y, player.midY - 25)
+  }
+
+  private func spinnerPlacement<Content: View>(for content: Content) throws -> (center: CGPoint, midY: CGFloat) {
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previousKey = scene.windows.first { !$0.isHidden && $0.windowLevel == .normal }
+    let window = UIWindow(windowScene: scene)
+    window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+    let host = UIHostingController(rootView: content.ignoresSafeArea())
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    window.layoutIfNeeded()
+    host.view.layoutIfNeeded()
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+      window.windowScene = nil
+      previousKey?.makeKeyAndVisible()
+    }
+    let indicator = try XCTUnwrap(firstActivityIndicator(in: host.view))
+    let center = indicator.convert(CGPoint(x: indicator.bounds.midX, y: indicator.bounds.midY), to: window)
+    return (center, window.bounds.midY)
+  }
+
+  private func firstActivityIndicator(in view: UIView) -> UIActivityIndicatorView? {
+    if let indicator = view as? UIActivityIndicatorView { return indicator }
+    for subview in view.subviews {
+      if let found = firstActivityIndicator(in: subview) { return found }
+    }
+    return nil
   }
 }

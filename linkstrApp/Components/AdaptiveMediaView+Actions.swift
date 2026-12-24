@@ -147,23 +147,24 @@ extension AdaptiveMediaView {
     return currentPlaybackCandidate(from: candidates)
   }
 
+  var watchContentInsets: EdgeInsets {
+    let playbackControlsHeight = reservesNativeControlsSpace ? watchControlsHeight : 0
+    return EdgeInsets(
+      top: watchInsets.top + LinkstrTheme.compactSpacing,
+      leading: 0,
+      bottom: watchInsets.bottom + playbackControlsHeight + postControlsReservedHeight + LinkstrTheme.compactSpacing,
+      trailing: 0
+    )
+  }
+
   func watchContentArea<Content: View>(
     edgeToEdge: Bool = false,
     @ViewBuilder content: @escaping (CGSize) -> Content
   ) -> some View {
-    GeometryReader { proxy in
-      let top = watchInsets.top + LinkstrTheme.compactSpacing
-      let bottom = watchInsets.bottom + postControlsReservedHeight + LinkstrTheme.compactSpacing
-      let height = max(1, proxy.size.height - top - bottom)
-      let insetWidth =
-        min(proxy.size.width, LinkstrTheme.readableContentMaxWidth)
-        - LinkstrTheme.screenHorizontalPadding * 2
-      let size = CGSize(width: max(1, edgeToEdge ? proxy.size.width : insetWidth), height: height)
-      content(size)
-        .frame(width: size.width, height: size.height)
-        .frame(maxWidth: .infinity)
-        .padding(.top, top)
-    }
+    let insets = watchContentInsets
+    return WatchContentArea(
+      topInset: insets.top, bottomInset: insets.bottom, edgeToEdge: edgeToEdge, content: content
+    )
   }
 
   func resetEmbeddedPresentation() {
@@ -337,6 +338,27 @@ struct LocalFileExportSheet: UIViewControllerRepresentable {
     _ uiViewController: UIDocumentPickerViewController,
     context: Context
   ) {}
+}
+
+struct WatchContentArea<Content: View>: View {
+  let topInset: CGFloat
+  let bottomInset: CGFloat
+  var edgeToEdge = false
+  @ViewBuilder let content: (CGSize) -> Content
+
+  var body: some View {
+    GeometryReader { proxy in
+      let height = max(1, proxy.size.height - topInset - bottomInset)
+      let insetWidth =
+        min(proxy.size.width, LinkstrTheme.readableContentMaxWidth)
+        - LinkstrTheme.screenHorizontalPadding * 2
+      let size = CGSize(width: max(1, edgeToEdge ? proxy.size.width : insetWidth), height: height)
+      content(size)
+        .frame(width: size.width, height: size.height)
+        .frame(maxWidth: .infinity)
+        .padding(.top, topInset)
+    }
+  }
 }
 
 struct LinkstrMediaLoadingView: View {

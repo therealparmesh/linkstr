@@ -91,6 +91,7 @@ extension AdaptiveMediaView {
               bottom: watchInsets.bottom + postControlsReservedHeight + watchControlsHeight,
               trailing: watchInsets.trailing
             ) : nil,
+          watchLoadingInsets: immersive ? watchContentInsets : EdgeInsets(),
           onWatchControlsHeightChange: { watchControlsHeight = $0 }
         )
         localPlayerBlock(player, exportFileURL: exportFileURL, offersEmbed: embedSource != nil)
