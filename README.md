@@ -169,7 +169,7 @@ linkstr is built around private sessions, not one-off direct messages. A session
 
 **Watching posts:**
 
-- Full-page navigation uses one shared leading-edge back gesture, including the post viewer. Its narrow edge touch area is separate from page controls so swiping back cannot also press a post row. The viewer returns to the session’s post list. Other pages return to the previous screen. Sheets retain their normal dismissal behavior.
+- Full-page navigation uses native interactive leading-edge swipe-back, including an interactive leading-edge swipe-back in the post viewer. The viewer returns to the session’s post list. Other pages return to the previous screen. Sheets retain their normal dismissal behavior.
 - The post overlay shows the author and timestamp above the caption. Session information remains in the post list. Collapsed details show the saved note first, otherwise the description or title; expanded details keep the note and full post text above the emoji row, followed by the participant breakdown. The chevron stays beside the author as the panel expands and collapses. The expanded panel has a darker tint for reading longer descriptions. With Reduce Transparency enabled, the viewer uses solid backgrounds behind the header and controls.
 
 - In the viewer, swipe up for older posts or down for newer posts. **back to posts** or a right swipe from the left edge returns to the post list at the scroll position you left.
