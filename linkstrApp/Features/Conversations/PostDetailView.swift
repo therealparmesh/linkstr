@@ -91,7 +91,7 @@ struct PostDetailView: View {
       bottom: watchInsets.bottom, trailing: watchInsets.trailing)
   }
 
-  func postHeader(saveAction: (() -> Void)?, @ViewBuilder mediaMenu: () -> some View) -> some View {
+  func postHeader(saveAction: (() -> Void)?, playbackMenu: WatchPlaybackMenu? = nil) -> some View {
     VStack(spacing: 0) {
       LinkstrPageTopBar(hasBackButton: true) {
         LinkstrHeaderButton(
@@ -117,7 +117,9 @@ struct PostDetailView: View {
             activeSheet = .share
           }
         }
-        mediaMenu()
+        if playbackMenu != nil || canDelete {
+          postOptionsMenu(playbackMenu: playbackMenu)
+        }
       }
       .linkstrPageHeaderContentLayout()
       .onGeometryChange(for: CGFloat.self) {
@@ -129,6 +131,32 @@ struct PostDetailView: View {
       .background(reduceTransparency ? LinkstrTheme.background : LinkstrTheme.watchOverlay)
       LinkstrToastOutlet()
     }
+  }
+
+  private func postOptionsMenu(playbackMenu: WatchPlaybackMenu?) -> some View {
+    Menu {
+      if let playbackMenu {
+        Section {
+          playbackMenu.menuItems
+        }
+      }
+      if canDelete && canReactToPost {
+        Section {
+          Button(noteText == nil ? "add a note" : "edit note", systemImage: "pencil") {
+            activeSheet = .editNote
+          }
+        }
+      }
+      if canDelete {
+        Section {
+          Button("delete post", systemImage: "trash", role: .destructive, action: delete)
+        }
+      }
+    } label: {
+      LinkstrToolbarIcon(symbol: "ellipsis")
+        .foregroundStyle(LinkstrTheme.textPrimary)
+    }
+    .accessibilityLabel("post options")
   }
 
   var isRefreshingMetadata: Bool { metadataRefreshRequest != nil }

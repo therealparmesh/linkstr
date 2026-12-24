@@ -102,7 +102,7 @@ extension PostDetailView {
           WatchLinkPreview(post: post, postText: remotePostText, detailsExpanded: detailsExpanded)
         },
         overlayContent: { watchPostOverlay(post, reactions: $0) },
-        headerContent: { save, menu in postHeader(saveAction: save) { menu } }
+        headerContent: { save, menu in postHeader(saveAction: save, playbackMenu: menu) }
       )
     } else {
       missingLinkPost(post)
@@ -142,7 +142,7 @@ extension PostDetailView {
         content: { watchPostOverlay(post, reactions: $0) }
       )
     }
-    .overlay(alignment: .top) { postHeader(saveAction: nil) { EmptyView() } }
+    .overlay(alignment: .top) { postHeader(saveAction: nil) }
   }
 
   private func missingLinkNotice(icon: String?) -> some View {
@@ -249,24 +249,8 @@ extension PostDetailView {
 
   private func watchPostOverlay(_ post: SessionMessageEntity, reactions: WatchReactionActions) -> some View {
     VStack(alignment: .leading, spacing: LinkstrTheme.metaSpacing) {
-      HStack(alignment: .top, spacing: LinkstrTheme.compactSpacing) {
-        watchDetails(post)
-        if canDelete {
-          Menu {
-            if canReactToPost {
-              Button(noteText == nil ? "add a note" : "edit note", systemImage: "pencil") {
-                activeSheet = .editNote
-              }
-            }
-            Button("delete post", systemImage: "trash", role: .destructive, action: delete)
-          } label: {
-            LinkstrToolbarIcon(symbol: "ellipsis")
-          }
-          .accessibilityLabel("more post actions")
-        }
-      }
-      .padding(.leading, LinkstrTheme.screenHorizontalPadding)
-      .padding(.trailing, canDelete ? LinkstrTheme.controlHorizontalPadding : LinkstrTheme.screenHorizontalPadding)
+      watchDetails(post)
+        .padding(.horizontal, LinkstrTheme.screenHorizontalPadding)
       reactions
       let participants = reactionBreakdown
       Group {

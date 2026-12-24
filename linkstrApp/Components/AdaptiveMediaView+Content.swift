@@ -339,22 +339,17 @@ extension AdaptiveMediaView {
   }
 }
 
-struct WatchPlaybackMenu: View {
+struct WatchPlaybackMenu {
   let openBrowser: () -> Void
   let switchTitle: String
   let switchIcon: String
   let switchMode: (() -> Void)?
   let fullScreen: (() -> Void)?
 
-  var body: some View {
-    Menu {
-      Button(LinkstrBrowserAction.title, systemImage: LinkstrBrowserAction.icon, action: openBrowser)
-      if let switchMode { Button(switchTitle, systemImage: switchIcon, action: switchMode) }
-      if let fullScreen { Button("full screen", systemImage: "arrow.up.left.and.arrow.down.right", action: fullScreen) }
-    } label: {
-      LinkstrToolbarIcon(symbol: "ellipsis")
-        .foregroundStyle(LinkstrTheme.textPrimary)
-    }
-    .accessibilityLabel("view options")
+  @ViewBuilder
+  var menuItems: some View {
+    if let fullScreen { Button("full screen", systemImage: "arrow.up.left.and.arrow.down.right", action: fullScreen) }
+    if let switchMode { Button(switchTitle, systemImage: switchIcon, action: switchMode) }
+    Button(LinkstrBrowserAction.title, systemImage: LinkstrBrowserAction.icon, action: openBrowser)
   }
 }

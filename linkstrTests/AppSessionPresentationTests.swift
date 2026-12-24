@@ -1,5 +1,7 @@
 import CoreImage
 import Observation
+import SwiftData
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -315,5 +317,83 @@ final class AppSessionPresentationTests: XCTestCase {
   private func jsonObject(from raw: String) throws -> [String: Any] {
     let data = try XCTUnwrap(raw.data(using: .utf8))
     return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  }
+}
+
+@MainActor
+final class PostDetailMenuTests: AppSessionTestCase {
+  private struct MenuCase { let name, postID: String; let canDelete: Bool; let expectedMenus: Int }
+
+  func testPostDetailOptionsMenuAppearsOnlyWhenActionsExist() async throws {
+    let (session, container) = try makeSession()
+    try session.identityService.createNewIdentity()
+    session.refreshIdentityState()
+    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    defer { try? LocalDataCrypto.shared.clearKey(ownerPubkey: owner) }
+    _ = try insertSessionFixture(
+      in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner], sessionID: "s"
+    )
+    for (id, url) in [("post-link", "https://example.org/watch/demo"), ("post-missing", nil as String?)] {
+      container.mainContext.insert(
+        try SessionMessageEntity(
+          eventID: id, ownerPubkey: owner, conversationID: "s", rootID: id,
+          kind: .root, senderPubkey: owner, url: url, note: "note", timestamp: .now, linkType: .generic
+        ))
+    }
+    try container.mainContext.save()
+    let cases = [
+      MenuCase(name: "link_owner", postID: "post-link", canDelete: true, expectedMenus: 1),
+      MenuCase(name: "link_other", postID: "post-link", canDelete: false, expectedMenus: 1),
+      MenuCase(name: "missing_owner", postID: "post-missing", canDelete: true, expectedMenus: 1),
+      MenuCase(name: "missing_other", postID: "post-missing", canDelete: false, expectedMenus: 0)
+    ]
+    for menuCase in cases {
+      try await assertMenuButtons(menuCase, owner: owner, session: session, container: container)
+    }
+  }
+
+  private func assertMenuButtons(
+    _ menuCase: MenuCase, owner: String, session: AppSession, container: ModelContainer
+  ) async throws {
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previousKey = scene.windows.first { !$0.isHidden && $0.windowLevel == .normal }
+    let window = UIWindow(windowScene: scene)
+    let host = UIHostingController(
+      rootView: PostDetailView(
+        ownerPubkey: owner, sessionID: "s", postID: menuCase.postID,
+        sender: menuCase.canDelete ? "you" : "alex", contacts: [:], back: {},
+        canDelete: menuCase.canDelete, watchInsets: EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0),
+        isCovered: false, delete: {}
+      ).environmentObject(session).modelContainer(container))
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    window.layoutIfNeeded()
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+      window.windowScene = nil
+      previousKey?.makeKeyAndVisible()
+    }
+    let deadline = Date().addingTimeInterval(5)
+    while !(hasScrollView(in: host.view) && menuButtons(in: host.view).count == menuCase.expectedMenus),
+      Date() < deadline
+    { try? await Task.sleep(for: .milliseconds(20)) }
+    let buttons = menuButtons(in: host.view)
+    XCTAssertTrue(hasScrollView(in: host.view), menuCase.name)
+    XCTAssertEqual(buttons.count, menuCase.expectedMenus, menuCase.name)
+    for button in buttons {
+      XCTAssertEqual(button.bounds.size.width, LinkstrTheme.minimumInteractiveDimension, accuracy: 0.5, menuCase.name)
+      XCTAssertEqual(button.bounds.size.height, LinkstrTheme.minimumInteractiveDimension, accuracy: 0.5, menuCase.name)
+    }
+  }
+
+  private func hasScrollView(in view: UIView) -> Bool {
+    view is UIScrollView || view.subviews.contains(where: hasScrollView(in:))
+  }
+
+  private func menuButtons(in view: UIView) -> [UIButton] {
+    let here: [UIButton] =
+      (view as? UIButton).map { $0.interactions.contains { $0 is UIContextMenuInteraction } ? [$0] : [] } ?? []
+    return here + view.subviews.flatMap(menuButtons(in:))
   }
 }
