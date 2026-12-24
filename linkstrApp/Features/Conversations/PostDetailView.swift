@@ -140,15 +140,13 @@ struct PostDetailView: View {
           playbackMenu.menuItems
         }
       }
-      if canDelete && canReactToPost {
-        Section {
-          Button(noteText == nil ? "add a note" : "edit note", systemImage: "pencil") {
-            activeSheet = .editNote
-          }
-        }
-      }
       if canDelete {
         Section {
+          if canReactToPost {
+            Button(noteText == nil ? "add a note" : "edit note", systemImage: "pencil") {
+              activeSheet = .editNote
+            }
+          }
           Button("delete post", systemImage: "trash", role: .destructive, action: delete)
         }
       }
