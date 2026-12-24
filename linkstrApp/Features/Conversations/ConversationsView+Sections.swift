@@ -32,6 +32,7 @@ struct SessionPostsView: View {
   @State var isPaging = false
   @State var watchDragOffset: CGFloat = 0
   @State var watchDragWidth: CGFloat = 1
+  @State var isRevealingWatchTimeline = false
   @State var isFinishingWatchDismiss = false
   @State var watchDismissToken = UUID()
 
@@ -142,7 +143,7 @@ struct SessionPostsView: View {
       members.map(\.memberPubkey) + memberIntervals.map(\.memberPubkey)
       + rootPosts.map(\.senderPubkey) + reactions.map(\.senderPubkey)
     let isShowingWatch = sessionEntity != nil && showsWatch && !rootPosts.isEmpty
-    let isRevealingTimeline = isShowingWatch && watchDragOffset > 0
+    let isRevealingTimeline = isShowingWatch && isRevealingWatchTimeline
     let dragWidth = max(1, watchDragWidth)
     let dragProgress = isRevealingTimeline ? min(1, max(0, watchDragOffset / dragWidth)) : 0
     let isLTR = layoutDirection == .leftToRight
@@ -257,6 +258,7 @@ extension SessionPostsView {
   func resetWatchDismissState() {
     watchDismissToken = UUID()
     isFinishingWatchDismiss = false
+    isRevealingWatchTimeline = false
     watchDragOffset = 0
   }
 

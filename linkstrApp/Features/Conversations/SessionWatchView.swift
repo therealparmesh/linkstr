@@ -37,6 +37,8 @@ extension SessionPostsView {
     case .changed(let translation, let width):
       watchDragWidth = max(1, width)
       guard !reduceMotion else { return }
+      watchDismissToken = UUID()
+      isRevealingWatchTimeline = true
       watchDragOffset = min(watchDragWidth, max(0, translation))
     case .ended(let translation, let velocity, let width):
       let containerWidth = max(1, width)
@@ -50,6 +52,7 @@ extension SessionPostsView {
           let token = UUID()
           watchDismissToken = token
           isFinishingWatchDismiss = true
+          isRevealingWatchTimeline = true
           withAnimation(.spring(duration: 0.25, bounce: 0)) {
             watchDragOffset = containerWidth
           } completion: {
@@ -57,21 +60,27 @@ extension SessionPostsView {
             browsePosts()
           }
         }
-      } else if reduceMotion {
-        watchDragOffset = 0
       } else {
-        withAnimation(.spring(duration: 0.25, bounce: 0)) {
-          watchDragOffset = 0
-        }
+        cancelWatchEdgeBack()
       }
     case .cancelled:
-      if reduceMotion {
-        watchDragOffset = 0
-      } else {
-        withAnimation(.spring(duration: 0.25, bounce: 0)) {
-          watchDragOffset = 0
-        }
-      }
+      cancelWatchEdgeBack()
+    }
+  }
+
+  private func cancelWatchEdgeBack() {
+    let token = UUID()
+    watchDismissToken = token
+    if reduceMotion {
+      watchDragOffset = 0
+      isRevealingWatchTimeline = false
+      return
+    }
+    withAnimation(.spring(duration: 0.25, bounce: 0)) {
+      watchDragOffset = 0
+    } completion: {
+      guard watchDismissToken == token else { return }
+      isRevealingWatchTimeline = false
     }
   }
 

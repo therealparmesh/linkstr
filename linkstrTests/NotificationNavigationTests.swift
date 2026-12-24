@@ -226,11 +226,6 @@ final class NotificationNavigationTests: AppSessionTestCase {
 
 extension NotificationNavigationTests {
   func testNativeBackSwipeEnablesInteractivePopOnPushedViewsAndRestoresDelegate() async throws {
-    let rootHost = try show(NavigationStack { Color.clear.linkstrNativeBackSwipe() })
-    let rootNav = try XCTUnwrap(navigationController(in: rootHost))
-    let rootGesture = try XCTUnwrap(rootNav.interactivePopGestureRecognizer)
-    await waitUntil { rootGesture.delegate?.gestureRecognizerShouldBegin?(rootGesture) == false }
-
     let model = BackSwipeTestModel()
     let host = try show(
       BackSwipeTestHarness(model: model) {
@@ -239,6 +234,13 @@ extension NotificationNavigationTests {
     let nav = try XCTUnwrap(navigationController(in: host))
     let gesture = try XCTUnwrap(nav.interactivePopGestureRecognizer)
     let originalDelegate = gesture.delegate
+
+    model.attachRootBackSwipe = true
+    await waitUntil { gesture.delegate !== originalDelegate }
+    XCTAssertEqual(nav.viewControllers.count, 1)
+    XCTAssertEqual(gesture.delegate?.gestureRecognizerShouldBegin?(gesture), false)
+    model.attachRootBackSwipe = false
+    await waitUntil { gesture.delegate === originalDelegate }
 
     model.path = [1]
     await waitUntil {
@@ -278,21 +280,21 @@ extension NotificationNavigationTests {
     let host = try show(
       BackSwipeTestHarness(model: model) {
         SessionPostsView(ownerPubkey: owner, sessionID: "session", startingWatchPostID: "post-0")
-      }
-      .environmentObject(session)
-      .modelContainer(container))
+      }.environmentObject(session).modelContainer(container))
     let nav = try XCTUnwrap(navigationController(in: host))
     let navGesture = try XCTUnwrap(nav.interactivePopGestureRecognizer)
+    let originalNavDelegate = navGesture.delegate
 
     model.path = [1]
     await waitUntil {
       nav.viewControllers.count == 2 && nav.transitionCoordinator == nil
         && self.watchEdgeRecognizer(in: nav.topViewController?.view) != nil
+        && navGesture.delegate !== originalNavDelegate
+        && navGesture.delegate?.gestureRecognizerShouldBegin?(navGesture) == false
     }
     let watchGesture = try XCTUnwrap(watchEdgeRecognizer(in: nav.topViewController?.view))
     XCTAssertTrue(watchGesture.isEnabled)
     XCTAssertEqual(watchGesture.edges, .left)
-    XCTAssertEqual(navGesture.delegate?.gestureRecognizerShouldBegin?(navGesture), false)
 
     context.delete(post)
     try context.save()
@@ -306,6 +308,7 @@ extension NotificationNavigationTests {
 @MainActor @Observable
 private final class BackSwipeTestModel {
   var path: [Int] = []
+  var attachRootBackSwipe = false
 }
 
 private struct BackSwipeTestHarness<Destination: View>: View {
@@ -315,6 +318,7 @@ private struct BackSwipeTestHarness<Destination: View>: View {
   var body: some View {
     NavigationStack(path: $model.path) {
       Color.clear
+        .background { if model.attachRootBackSwipe { Color.clear.linkstrNativeBackSwipe() } }
         .toolbarVisibility(.hidden, for: .navigationBar)
         .navigationDestination(for: Int.self) { _ in destination() }
     }

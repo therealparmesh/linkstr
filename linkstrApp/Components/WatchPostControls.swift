@@ -67,7 +67,6 @@ struct WatchPostControls<Content: View>: View {
       .overlay {
         panelShape
           .strokeBorder(LinkstrTheme.separator, lineWidth: 1)
-          .padding(.bottom, -1)
           .mask(alignment: .top) {
             LinearGradient(
               colors: [.white, .white, .clear],
