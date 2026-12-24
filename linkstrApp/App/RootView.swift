@@ -1,9 +1,5 @@
 import SwiftUI
 
-private enum RootViewTimingDefaults {
-  static let contentTransitionDuration: TimeInterval = 0.3
-}
-
 private enum PresentedDeepLink: Identifiable {
   case sharedLink(URL)
   case share(LinkstrDeepLinkCodec.ShareDraft, ownerPubkey: String)
@@ -122,14 +118,8 @@ struct RootView: View {
           .transition(.opacity)
         }
       }
-      .animation(
-        reduceMotion ? nil : .easeInOut(duration: RootViewTimingDefaults.contentTransitionDuration),
-        value: session.didFinishBoot
-      )
-      .animation(
-        reduceMotion ? nil : .easeInOut(duration: RootViewTimingDefaults.contentTransitionDuration),
-        value: session.shouldShowOnboarding
-      )
+      .animation(reduceMotion ? nil : .default, value: session.didFinishBoot)
+      .animation(reduceMotion ? nil : .default, value: session.shouldShowOnboarding)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .tint(LinkstrTheme.accent)

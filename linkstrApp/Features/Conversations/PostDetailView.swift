@@ -192,21 +192,23 @@ struct PostDetailView: View {
   func watchDetails(_ post: SessionMessageEntity) -> some View {
     VStack(alignment: .leading, spacing: LinkstrTheme.compactSpacing) {
       if let noteText {
-        accentTextBlock(label: "note", text: noteText)
-          .contextMenu {
-            if canDelete && canReactToPost {
-              Button("edit note", systemImage: "pencil") { activeSheet = .editNote }
+        VStack(alignment: .leading, spacing: LinkstrTheme.metaSpacing) {
+          accentTextBlock(label: "note", text: noteText)
+            .contextMenu {
+              if canDelete && canReactToPost {
+                Button("edit note", systemImage: "pencil") { activeSheet = .editNote }
+              }
             }
-          }
-          .accessibilityActions {
-            if canDelete && canReactToPost {
-              Button("edit note") { activeSheet = .editNote }
+            .accessibilityActions {
+              if canDelete && canReactToPost {
+                Button("edit note") { activeSheet = .editNote }
+              }
             }
+          if let editedAt = post.noteEditedAt {
+            Text("note edited \(editedAt.linkstrMessageTimestampLabel)")
+              .font(LinkstrTheme.font(.caption))
+              .foregroundStyle(LinkstrTheme.textSecondary)
           }
-        if let editedAt = post.noteEditedAt {
-          Text("note edited \(editedAt.linkstrMessageTimestampLabel)")
-            .font(LinkstrTheme.font(.caption))
-            .foregroundStyle(LinkstrTheme.textSecondary)
         }
       }
       if let remotePostText {

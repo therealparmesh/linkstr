@@ -194,7 +194,7 @@ struct LinkstrSheetStatusFooter: View {
           .frame(height: 1)
       }
       .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-      .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: message)
+      .animation(reduceMotion ? nil : .default, value: message)
   }
 }
 

@@ -39,6 +39,13 @@ struct WatchPostControls<Content: View>: View {
     GeometryReader { proxy in
       let bottom = bottomInset + playbackControlsHeight
       let availableHeight = max(1, proxy.size.height - topInset - bottom - LinkstrTheme.screenTopPadding)
+      let panelShape = UnevenRoundedRectangle(
+        topLeadingRadius: LinkstrTheme.cardCornerRadius,
+        bottomLeadingRadius: 0,
+        bottomTrailingRadius: 0,
+        topTrailingRadius: LinkstrTheme.cardCornerRadius,
+        style: .continuous
+      )
       VStack(spacing: 0) {
         handle
           .onGeometryChange(for: CGFloat.self) {
@@ -56,12 +63,22 @@ struct WatchPostControls<Content: View>: View {
         if !isExpanded || reservesExpandedSpace { onReservedHeightChange(height) }
       }
       .linkstrReadableContent()
-      .background(panelBackground)
-      .clipShape(
-        .rect(
-          topLeadingRadius: LinkstrTheme.cardCornerRadius, topTrailingRadius: LinkstrTheme.cardCornerRadius
-        )
-      )
+      .background(panelBackground, in: panelShape)
+      .overlay {
+        panelShape
+          .strokeBorder(LinkstrTheme.separator, lineWidth: 1)
+          .padding(.bottom, -1)
+          .mask(alignment: .top) {
+            LinearGradient(
+              colors: [.white, .white, .clear],
+              startPoint: .top,
+              endPoint: .bottom
+            )
+            .frame(height: LinkstrTheme.cardCornerRadius)
+          }
+          .allowsHitTesting(false)
+      }
+      .clipShape(panelShape)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
       .padding(.bottom, bottom)
     }
@@ -102,37 +119,38 @@ struct WatchPostControls<Content: View>: View {
     return Button {
       setExpanded(!isExpanded)
     } label: {
-      HStack(alignment: .firstTextBaseline, spacing: LinkstrTheme.rowSpacing) {
-        VStack(alignment: .leading, spacing: LinkstrTheme.metaSpacing) {
+      VStack(alignment: .leading, spacing: LinkstrTheme.compactSpacing) {
+        HStack(alignment: .center, spacing: LinkstrTheme.rowSpacing) {
           let layout =
             dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: LinkstrTheme.metaSpacing))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: LinkstrTheme.compactSpacing))
           layout {
             Text(summary.author).font(LinkstrTheme.font(.caption, weight: .semibold)).lineLimit(1)
             Text(summary.timestamp).font(LinkstrTheme.font(.caption)).lineLimit(1)
           }
           .foregroundStyle(LinkstrTheme.textSecondary)
-          if let caption {
-            Text(caption)
-              .font(LinkstrTheme.font(.subheadline))
-              .foregroundStyle(LinkstrTheme.textPrimary)
-              .lineLimit(verticalSizeClass == .compact ? 1 : 2)
-              .fixedSize(horizontal: false, vertical: true)
-          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          Image(systemName: "chevron.up")
+            .font(LinkstrTheme.font(.subheadline, weight: .semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .foregroundStyle(LinkstrTheme.textSecondary)
+            .rotationEffect(.degrees(isExpanded ? 180 : 0))
+            .frame(width: LinkstrTheme.minimumInteractiveDimension)
+            .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        Image(systemName: isExpanded ? "chevron.down" : "chevron.up")
-          .font(LinkstrTheme.font(.caption, weight: .semibold))
-          .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-          .foregroundStyle(LinkstrTheme.textSecondary)
-          .frame(width: LinkstrTheme.minimumInteractiveDimension)
-          .accessibilityHidden(true)
+        .padding(.trailing, -LinkstrTheme.toolbarOpticalInset)
+        if let caption {
+          Text(caption)
+            .font(LinkstrTheme.font(.subheadline))
+            .foregroundStyle(LinkstrTheme.textPrimary)
+            .lineLimit(verticalSizeClass == .compact ? 1 : 2)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       }
-      .padding(.leading, LinkstrTheme.screenHorizontalPadding)
-      .padding(.trailing, LinkstrTheme.controlHorizontalPadding)
-      .padding(.top, LinkstrTheme.rowSpacing)
-      .padding(.bottom, LinkstrTheme.compactSpacing)
+      .padding(.horizontal, LinkstrTheme.screenHorizontalPadding)
+      .padding(.top, LinkstrTheme.panelPadding)
+      .padding(.bottom, isExpanded ? LinkstrTheme.compactSpacing : LinkstrTheme.metaSpacing)
       .frame(maxWidth: .infinity, minHeight: LinkstrTheme.minimumInteractiveDimension, alignment: .top)
       .contentShape(Rectangle())
     }
@@ -155,7 +173,7 @@ struct WatchPostControls<Content: View>: View {
   }
 
   private func setExpanded(_ expanded: Bool) {
-    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+    withAnimation(reduceMotion ? nil : .default) {
       summary.expanded = expanded
     }
   }
@@ -183,8 +201,7 @@ struct WatchReactionActions: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .foregroundStyle(LinkstrTheme.textPrimary)
-    .padding(.leading, LinkstrTheme.screenHorizontalPadding)
-    .padding(.trailing, LinkstrTheme.controlHorizontalPadding)
+    .padding(.horizontal, LinkstrTheme.screenHorizontalPadding)
   }
 
   private func chips(showsSuggestions: Bool) -> some View {

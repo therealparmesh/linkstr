@@ -123,7 +123,7 @@ struct LinkstrToastOutlet: View {
         }
       }
     }
-    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: presenter?.message?.id)
+    .animation(reduceMotion ? nil : .default, value: presenter?.message?.id)
     .onAppear { presenter?.register(id) }
     .onDisappear { presenter?.unregister(id) }
   }
