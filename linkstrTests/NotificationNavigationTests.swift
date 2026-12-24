@@ -235,10 +235,12 @@ extension NotificationNavigationTests {
     let gesture = try XCTUnwrap(nav.interactivePopGestureRecognizer)
     let originalDelegate = gesture.delegate
 
+    let pan = UIPanGestureRecognizer()
     model.attachRootBackSwipe = true
     await waitUntil { gesture.delegate !== originalDelegate }
     XCTAssertEqual(nav.viewControllers.count, 1)
     XCTAssertEqual(gesture.delegate?.gestureRecognizerShouldBegin?(gesture), false)
+    XCTAssertEqual(gesture.delegate?.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: pan), false)
     model.attachRootBackSwipe = false
     await waitUntil { gesture.delegate === originalDelegate }
 
@@ -247,9 +249,8 @@ extension NotificationNavigationTests {
       nav.viewControllers.count == 2 && nav.transitionCoordinator == nil && gesture.delegate !== originalDelegate
     }
     let delegate = try XCTUnwrap(gesture.delegate)
-    XCTAssertTrue(gesture.isEnabled)
-    XCTAssertEqual(delegate.gestureRecognizerShouldBegin?(gesture), true)
-    XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: UIPanGestureRecognizer()), true)
+    XCTAssertTrue(gesture.isEnabled && delegate.gestureRecognizerShouldBegin?(gesture) == true)
+    XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: pan), true)
     XCTAssertEqual(
       delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: UIScreenEdgePanGestureRecognizer()), false)
     XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: gesture), false)
@@ -267,12 +268,10 @@ extension NotificationNavigationTests {
     defer { try? LocalDataCrypto.shared.clearKey(ownerPubkey: owner) }
     let context = container.mainContext
     _ = try insertSessionFixture(
-      in: context, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner], sessionID: "session"
-    )
+      in: context, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner], sessionID: "session")
     let post = try SessionMessageEntity(
       eventID: "post-0", ownerPubkey: owner, conversationID: "session", rootID: "post-0",
-      kind: .root, senderPubkey: owner, url: nil, note: nil, timestamp: .now, linkType: .generic
-    )
+      kind: .root, senderPubkey: owner, url: nil, note: nil, timestamp: .now, linkType: .generic)
     context.insert(post)
     try context.save()
 
@@ -292,15 +291,16 @@ extension NotificationNavigationTests {
         && navGesture.delegate !== originalNavDelegate
         && navGesture.delegate?.gestureRecognizerShouldBegin?(navGesture) == false
     }
+    let pan = UIPanGestureRecognizer()
     let watchGesture = try XCTUnwrap(watchEdgeRecognizer(in: nav.topViewController?.view))
-    XCTAssertTrue(watchGesture.isEnabled)
-    XCTAssertEqual(watchGesture.edges, .left)
-
+    XCTAssertTrue(watchGesture.isEnabled && watchGesture.edges == .left)
+    XCTAssertEqual(navGesture.delegate?.gestureRecognizer?(navGesture, shouldBeRequiredToFailBy: pan), false)
     context.delete(post)
     try context.save()
     await waitUntil {
       self.watchEdgeRecognizer(in: nav.topViewController?.view) == nil
         && navGesture.delegate?.gestureRecognizerShouldBegin?(navGesture) == true
+        && navGesture.delegate?.gestureRecognizer?(navGesture, shouldBeRequiredToFailBy: pan) == true
     }
   }
 }

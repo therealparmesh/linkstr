@@ -169,13 +169,21 @@ struct SessionPostsView: View {
           .accessibilityHidden(isShowingWatch)
         if isShowingWatch {
           watchView(isEdgeBackEnabled: !isFinishingWatchDismiss)
+            .overlay(alignment: .leading) {
+              if isRevealingTimeline {
+                let shadowOpacity = 1 - dragProgress
+                LinearGradient(
+                  colors: [.clear, .black.opacity(0.10 * shadowOpacity), .black.opacity(0.32 * shadowOpacity)],
+                  startPoint: isLTR ? .leading : .trailing,
+                  endPoint: isLTR ? .trailing : .leading
+                )
+                .frame(width: 16)
+                .offset(x: isLTR ? -16 : 16)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+              }
+            }
             .offset(x: isRevealingTimeline ? (isLTR ? 1 : -1) * watchDragOffset : 0)
-            .shadow(
-              color: isRevealingTimeline ? .black.opacity(0.35 * (1 - dragProgress)) : .clear,
-              radius: isRevealingTimeline ? 12 : 0,
-              x: isLTR ? -4 : 4,
-              y: 0
-            )
             .allowsHitTesting(!isFinishingWatchDismiss)
         }
       } else {

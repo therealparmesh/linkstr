@@ -249,7 +249,7 @@ private final class LinkstrInteractivePopProxy: NSObject, UIGestureRecognizerDel
     }
   }
 
-  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+  private func canBeginInteractivePop(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     pruneDeadScopes()
     guard let navigationController,
       gestureRecognizer === navigationController.interactivePopGestureRecognizer,
@@ -263,12 +263,15 @@ private final class LinkstrInteractivePopProxy: NSObject, UIGestureRecognizerDel
     return true
   }
 
+  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    canBeginInteractivePop(gestureRecognizer)
+  }
+
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
   ) -> Bool {
-    guard let navigationController,
-      gestureRecognizer === navigationController.interactivePopGestureRecognizer,
+    guard canBeginInteractivePop(gestureRecognizer),
       otherGestureRecognizer !== gestureRecognizer,
       !(otherGestureRecognizer is UIScreenEdgePanGestureRecognizer)
     else { return false }
