@@ -90,7 +90,7 @@ struct EditContactView: View {
           .disabled(!canSaveAlias)
       }
     }
-    .linkstrEdgeBack()
+    .linkstrNativeBackSwipe()
     .toolbarVisibility(.hidden, for: .navigationBar)
   }
 

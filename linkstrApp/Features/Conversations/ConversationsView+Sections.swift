@@ -3,7 +3,9 @@ import SwiftUI
 import UIKit
 
 struct SessionPostsView: View {
+  @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.dynamicTypeSize) var dynamicTypeSize
+  @Environment(\.layoutDirection) var layoutDirection
   @Environment(\.dismiss) var dismiss
   @EnvironmentObject var session: AppSession
 
@@ -28,6 +30,10 @@ struct SessionPostsView: View {
   @State var watchPostID: String?
   @State var activeWatchPostID: String?
   @State var isPaging = false
+  @State var watchDragOffset: CGFloat = 0
+  @State var watchDragWidth: CGFloat = 1
+  @State var isFinishingWatchDismiss = false
+  @State var watchDismissToken = UUID()
 
   init(
     ownerPubkey: String, sessionID: String, scrollToPostID: String? = nil,
@@ -115,18 +121,6 @@ struct SessionPostsView: View {
     return newestFirst.first { $0.readAt == nil && !$0.senderMatchesHash(ownerHash) } ?? newestFirst.first
   }
 
-  func browsePosts() {
-    showsWatch = false
-  }
-
-  func showPost(_ postID: String) {
-    pendingScrollPostID = nil
-    watchPostID = postID
-    activeWatchPostID = postID
-    isPaging = false
-    showsWatch = true
-  }
-
   @ViewBuilder
   private var timelineHeaderActions: some View {
     if !rootPosts.isEmpty {
@@ -148,18 +142,40 @@ struct SessionPostsView: View {
       members.map(\.memberPubkey) + memberIntervals.map(\.memberPubkey)
       + rootPosts.map(\.senderPubkey) + reactions.map(\.senderPubkey)
     let isShowingWatch = sessionEntity != nil && showsWatch && !rootPosts.isEmpty
+    let isRevealingTimeline = isShowingWatch && watchDragOffset > 0
+    let dragWidth = max(1, watchDragWidth)
+    let dragProgress = isRevealingTimeline ? min(1, max(0, watchDragOffset / dragWidth)) : 0
+    let isLTR = layoutDirection == .leftToRight
     ZStack {
       if let sessionEntity {
         timelineView()
           .linkstrPinnedPageHeader {
             LinkstrPageHeader(title: sessionEntity.name, backLabel: "back to sessions") { timelineHeaderActions }
           }
-          .linkstrEdgeBack()
-          .opacity(isShowingWatch ? 0 : 1)
+          .offset(
+            x: isRevealingTimeline && !reduceMotion
+              ? (isLTR ? -1 : 1) * dragWidth * 0.3 * (1 - dragProgress) : 0
+          )
+          .overlay {
+            if isRevealingTimeline {
+              Color.black.opacity(0.25 * (1 - dragProgress))
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            }
+          }
+          .opacity(isShowingWatch && !isRevealingTimeline ? 0 : 1)
           .allowsHitTesting(!isShowingWatch)
           .accessibilityHidden(isShowingWatch)
         if isShowingWatch {
-          watchView()
+          watchView(isEdgeBackEnabled: !isFinishingWatchDismiss)
+            .offset(x: isRevealingTimeline ? (isLTR ? 1 : -1) * watchDragOffset : 0)
+            .shadow(
+              color: isRevealingTimeline ? .black.opacity(0.35 * (1 - dragProgress)) : .clear,
+              radius: isRevealingTimeline ? 12 : 0,
+              x: isLTR ? -4 : 4,
+              y: 0
+            )
+            .allowsHitTesting(!isFinishingWatchDismiss)
         }
       } else {
         LinkstrCenteredEmptyStateView(
@@ -173,12 +189,11 @@ struct SessionPostsView: View {
         .linkstrPinnedPageHeader {
           LinkstrPageHeader(title: "posts", backLabel: "back to sessions") { EmptyView() }
         }
-        .linkstrEdgeBack()
       }
     }
     .scrollContentBackground(.hidden)
     .background(LinkstrBackgroundView())
-
+    .linkstrNativeBackSwipe(enabled: !isShowingWatch)
     .toolbarVisibility(.hidden, for: .navigationBar, .tabBar)
     .sheet(isPresented: $isPresentingNewPost) {
       if let sessionEntity {
@@ -213,6 +228,7 @@ struct SessionPostsView: View {
     }
     .onChange(of: sessionEntity?.storageID) { previous, current in
       guard previous != nil, current == nil else { return }
+      resetWatchDismissState()
       isPresentingNewPost = false
       isPresentingMembers = false
       postPendingNoteEdit = nil
@@ -221,9 +237,15 @@ struct SessionPostsView: View {
     }
     .onChange(of: rootPosts.isEmpty) { _, isEmpty in
       guard isEmpty else { return }
+      resetWatchDismissState()
       showsWatch = false
       watchPostID = nil
       pendingScrollPostID = nil
+    }
+    .onChange(of: isShowingWatch) { _, showing in
+      if !showing {
+        resetWatchDismissState()
+      }
     }
     .onDisappear {
       session.cancelPendingMetadataRefreshesForHiddenSession()
@@ -232,6 +254,26 @@ struct SessionPostsView: View {
 }
 
 extension SessionPostsView {
+  func resetWatchDismissState() {
+    watchDismissToken = UUID()
+    isFinishingWatchDismiss = false
+    watchDragOffset = 0
+  }
+
+  func browsePosts() {
+    resetWatchDismissState()
+    showsWatch = false
+  }
+
+  func showPost(_ postID: String) {
+    pendingScrollPostID = nil
+    watchPostID = postID
+    activeWatchPostID = postID
+    isPaging = false
+    resetWatchDismissState()
+    showsWatch = true
+  }
+
   @ViewBuilder
   func timelinePostActions<Content: View>(_ postLink: Content, row: PostListRow) -> some View {
     if row.isOutgoing {

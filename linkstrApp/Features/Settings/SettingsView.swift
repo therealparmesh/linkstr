@@ -87,7 +87,7 @@ struct SettingsView: View {
     .linkstrPinnedPageHeader {
       LinkstrPageHeader(title: "settings", backLabel: "back to you") { EmptyView() }
     }
-    .linkstrEdgeBack()
+    .linkstrNativeBackSwipe()
     .linkstrKeyboardDismissal($isEditingField)
     .alert("log out", isPresented: $isPresentingLogoutOptions) {
       Button("log out and keep local data") {

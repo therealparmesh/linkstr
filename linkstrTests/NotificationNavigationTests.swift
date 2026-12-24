@@ -224,6 +224,103 @@ final class NotificationNavigationTests: AppSessionTestCase {
   }
 }
 
+extension NotificationNavigationTests {
+  func testNativeBackSwipeEnablesInteractivePopOnPushedViewsAndRestoresDelegate() async throws {
+    let rootHost = try show(NavigationStack { Color.clear.linkstrNativeBackSwipe() })
+    let rootNav = try XCTUnwrap(navigationController(in: rootHost))
+    let rootGesture = try XCTUnwrap(rootNav.interactivePopGestureRecognizer)
+    await waitUntil { rootGesture.delegate?.gestureRecognizerShouldBegin?(rootGesture) == false }
+
+    let model = BackSwipeTestModel()
+    let host = try show(
+      BackSwipeTestHarness(model: model) {
+        Color.clear.toolbarVisibility(.hidden, for: .navigationBar).linkstrNativeBackSwipe()
+      })
+    let nav = try XCTUnwrap(navigationController(in: host))
+    let gesture = try XCTUnwrap(nav.interactivePopGestureRecognizer)
+    let originalDelegate = gesture.delegate
+
+    model.path = [1]
+    await waitUntil {
+      nav.viewControllers.count == 2 && nav.transitionCoordinator == nil && gesture.delegate !== originalDelegate
+    }
+    let delegate = try XCTUnwrap(gesture.delegate)
+    XCTAssertTrue(gesture.isEnabled)
+    XCTAssertEqual(delegate.gestureRecognizerShouldBegin?(gesture), true)
+    XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: UIPanGestureRecognizer()), true)
+    XCTAssertEqual(
+      delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: UIScreenEdgePanGestureRecognizer()), false)
+    XCTAssertEqual(delegate.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: gesture), false)
+
+    weak let poppedController = nav.viewControllers.last
+    model.path = []
+    await waitUntil { nav.viewControllers.count == 1 && gesture.delegate === originalDelegate }
+    await waitUntil { poppedController == nil }
+  }
+
+  func testWatchOverlayDisablesNavigationPopAndRestoresItOnExit() async throws {
+    let (session, container) = try makeSession()
+    try session.identityService.createNewIdentity()
+    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    defer { try? LocalDataCrypto.shared.clearKey(ownerPubkey: owner) }
+    let context = container.mainContext
+    _ = try insertSessionFixture(
+      in: context, ownerPubkey: owner, createdByPubkey: owner, memberPubkeys: [owner], sessionID: "session"
+    )
+    let post = try SessionMessageEntity(
+      eventID: "post-0", ownerPubkey: owner, conversationID: "session", rootID: "post-0",
+      kind: .root, senderPubkey: owner, url: nil, note: nil, timestamp: .now, linkType: .generic
+    )
+    context.insert(post)
+    try context.save()
+
+    let model = BackSwipeTestModel()
+    let host = try show(
+      BackSwipeTestHarness(model: model) {
+        SessionPostsView(ownerPubkey: owner, sessionID: "session", startingWatchPostID: "post-0")
+      }
+      .environmentObject(session)
+      .modelContainer(container))
+    let nav = try XCTUnwrap(navigationController(in: host))
+    let navGesture = try XCTUnwrap(nav.interactivePopGestureRecognizer)
+
+    model.path = [1]
+    await waitUntil {
+      nav.viewControllers.count == 2 && nav.transitionCoordinator == nil
+        && self.watchEdgeRecognizer(in: nav.topViewController?.view) != nil
+    }
+    let watchGesture = try XCTUnwrap(watchEdgeRecognizer(in: nav.topViewController?.view))
+    XCTAssertTrue(watchGesture.isEnabled)
+    XCTAssertEqual(watchGesture.edges, .left)
+    XCTAssertEqual(navGesture.delegate?.gestureRecognizerShouldBegin?(navGesture), false)
+
+    context.delete(post)
+    try context.save()
+    await waitUntil {
+      self.watchEdgeRecognizer(in: nav.topViewController?.view) == nil
+        && navGesture.delegate?.gestureRecognizerShouldBegin?(navGesture) == true
+    }
+  }
+}
+
+@MainActor @Observable
+private final class BackSwipeTestModel {
+  var path: [Int] = []
+}
+
+private struct BackSwipeTestHarness<Destination: View>: View {
+  @Bindable var model: BackSwipeTestModel
+  @ViewBuilder let destination: () -> Destination
+
+  var body: some View {
+    NavigationStack(path: $model.path) {
+      Color.clear
+        .toolbarVisibility(.hidden, for: .navigationBar)
+        .navigationDestination(for: Int.self) { _ in destination() }
+    }
+  }
+}
+
 private extension NotificationNavigationTests {
   func show(_ content: some View) throws -> UIViewController {
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -279,6 +376,10 @@ private extension NotificationNavigationTests {
   func navigationController(in controller: UIViewController) -> UINavigationController? {
     if let navigation = controller as? UINavigationController { return navigation }
     return controller.children.lazy.compactMap { self.navigationController(in: $0) }.first
+  }
+
+  func watchEdgeRecognizer(in view: UIView?) -> UIScreenEdgePanGestureRecognizer? {
+    view?.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first
   }
 
   func waitUntil(

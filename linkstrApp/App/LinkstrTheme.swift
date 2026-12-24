@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private struct LinkstrActionButtonStyle: ButtonStyle {
   @Environment(\.isEnabled) private var isEnabled
@@ -84,8 +85,13 @@ extension View {
     buttonStyle(LinkstrActionButtonStyle(tint: LinkstrTheme.destructive, prominent: prominent))
   }
 
-  func linkstrEdgeBack(action: (() -> Void)? = nil) -> some View {
-    modifier(LinkstrEdgeBackGesture(action: action))
+  func linkstrNativeBackSwipe(enabled: Bool = true) -> some View {
+    background {
+      LinkstrNativeBackSwipeBridge(isEnabled: enabled)
+        .frame(width: 0, height: 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
   }
 
   func linkstrBarChrome() -> some View {
@@ -96,27 +102,177 @@ extension View {
   }
 }
 
-private struct LinkstrEdgeBackGesture: ViewModifier {
-  let action: (() -> Void)?
-  @Environment(\.dismiss) private var dismiss
-  @Environment(\.layoutDirection) private var layoutDirection
-  func body(content: Content) -> some View {
-    content.overlay(alignment: .leading) {
-      // Own touches at the edge so a back swipe cannot also activate a row beneath it.
-      Color.clear
-        .frame(width: 16)
-        .contentShape(Rectangle())
-        .accessibilityHidden(true)
-        .gesture(
-          DragGesture(minimumDistance: 18).onEnded { value in
-            let horizontal =
-              (layoutDirection == .leftToRight ? 1.0 : -1.0) * value.translation.width
-            if horizontal >= 55, horizontal > abs(value.translation.height) {
-              if let action { action() } else { dismiss() }
-            }
-          }
-        )
+private struct LinkstrNativeBackSwipeBridge: UIViewControllerRepresentable {
+  let isEnabled: Bool
+
+  func makeUIViewController(context: Context) -> LinkstrNativeBackSwipeController {
+    LinkstrNativeBackSwipeController(isEnabled: isEnabled)
+  }
+
+  func updateUIViewController(_ controller: LinkstrNativeBackSwipeController, context: Context) {
+    controller.setEnabled(isEnabled)
+  }
+
+  static func dismantleUIViewController(_ controller: LinkstrNativeBackSwipeController, coordinator: ()) {
+    controller.detach()
+  }
+}
+
+private final class LinkstrNativeBackSwipeController: UIViewController {
+  private let token = UUID()
+  private var isEnabled: Bool
+  private weak var attachedNavigationController: UINavigationController?
+
+  init(isEnabled: Bool) {
+    self.isEnabled = isEnabled
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func loadView() {
+    let container = UIView()
+    container.isHidden = true
+    container.isUserInteractionEnabled = false
+    view = container
+  }
+
+  override func didMove(toParent parent: UIViewController?) {
+    super.didMove(toParent: parent)
+    syncWithNavigationController()
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    syncWithNavigationController()
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    syncWithNavigationController()
+  }
+
+  func setEnabled(_ enabled: Bool) {
+    isEnabled = enabled
+    syncWithNavigationController()
+  }
+
+  func detach() {
+    if let nav = attachedNavigationController {
+      LinkstrInteractivePopProxy.existing(for: nav)?.unregister(token: token)
     }
+    attachedNavigationController = nil
+  }
+
+  private func syncWithNavigationController() {
+    let currentNav = navigationController
+    if let previousNav = attachedNavigationController, previousNav !== currentNav {
+      LinkstrInteractivePopProxy.existing(for: previousNav)?.unregister(token: token)
+    }
+    attachedNavigationController = currentNav
+    guard let currentNav else { return }
+    LinkstrInteractivePopProxy.proxy(for: currentNav).register(
+      token: token, owner: self, isEnabled: isEnabled
+    )
+  }
+}
+
+@MainActor
+private final class LinkstrInteractivePopProxy: NSObject, UIGestureRecognizerDelegate {
+  private struct Scope {
+    weak var owner: AnyObject?
+    var isEnabled: Bool
+  }
+
+  private static var associationKey: UInt8 = 0
+
+  private weak var navigationController: UINavigationController?
+  private weak var originalDelegate: (any UIGestureRecognizerDelegate)?
+  private var scopes: [UUID: Scope] = [:]
+
+  private init(navigationController: UINavigationController) {
+    self.navigationController = navigationController
+    super.init()
+  }
+
+  static func existing(for navigationController: UINavigationController) -> LinkstrInteractivePopProxy? {
+    objc_getAssociatedObject(navigationController, &associationKey) as? LinkstrInteractivePopProxy
+  }
+
+  static func proxy(for navigationController: UINavigationController) -> LinkstrInteractivePopProxy {
+    if let existing = existing(for: navigationController) {
+      return existing
+    }
+    let proxy = LinkstrInteractivePopProxy(navigationController: navigationController)
+    objc_setAssociatedObject(
+      navigationController, &associationKey, proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+    )
+    return proxy
+  }
+
+  func register(token: UUID, owner: AnyObject, isEnabled: Bool) {
+    pruneDeadScopes()
+    scopes[token] = Scope(owner: owner, isEnabled: isEnabled)
+    installIfNeeded()
+  }
+
+  func unregister(token: UUID) {
+    scopes.removeValue(forKey: token)
+    pruneDeadScopes()
+    if scopes.isEmpty {
+      restoreOriginalDelegateIfNeeded()
+    }
+  }
+
+  private func pruneDeadScopes() {
+    scopes = scopes.filter { $0.value.owner != nil }
+  }
+
+  private func installIfNeeded() {
+    guard let gesture = navigationController?.interactivePopGestureRecognizer else { return }
+    if gesture.delegate !== self {
+      originalDelegate = gesture.delegate
+      gesture.delegate = self
+    }
+    if !gesture.isEnabled {
+      gesture.isEnabled = true
+    }
+  }
+
+  private func restoreOriginalDelegateIfNeeded() {
+    guard let gesture = navigationController?.interactivePopGestureRecognizer else { return }
+    if gesture.delegate === self {
+      gesture.delegate = originalDelegate
+    }
+  }
+
+  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    pruneDeadScopes()
+    guard let navigationController,
+      gestureRecognizer === navigationController.interactivePopGestureRecognizer,
+      navigationController.viewControllers.count > 1,
+      navigationController.transitionCoordinator == nil,
+      navigationController.presentedViewController == nil,
+      navigationController.topViewController?.presentedViewController == nil,
+      !scopes.isEmpty,
+      !scopes.values.contains(where: { !$0.isEnabled })
+    else { return false }
+    return true
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    guard let navigationController,
+      gestureRecognizer === navigationController.interactivePopGestureRecognizer,
+      otherGestureRecognizer !== gestureRecognizer,
+      !(otherGestureRecognizer is UIScreenEdgePanGestureRecognizer)
+    else { return false }
+    return otherGestureRecognizer is UIPanGestureRecognizer
   }
 }
 

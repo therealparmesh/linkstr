@@ -153,7 +153,7 @@ struct AddedYouView: View {
         }
       }
     }
-    .linkstrEdgeBack()
+    .linkstrNativeBackSwipe()
     .linkstrKeyboardDismissal($isEditingField)
     .task(id: Set(visiblePubkeys)) {
       session.requestRemoteProfilesIfNeeded(pubkeyHexes: visiblePubkeys)

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension SessionPostsView {
   // Keep nested media reload IDs out of the pager's selected post.
@@ -13,13 +14,64 @@ extension SessionPostsView {
     )
   }
 
-  func watchView() -> some View {
+  func watchView(isEdgeBackEnabled: Bool) -> some View {
     GeometryReader { proxy in
       watchPager(insets: proxy.safeAreaInsets)
         .ignoresSafeArea(.container, edges: [.top, .bottom])
-        .linkstrEdgeBack {
+    }
+    .background {
+      WatchEdgeBackRecognizerBridge(
+        isEnabled: isEdgeBackEnabled,
+        isRightToLeft: layoutDirection == .rightToLeft,
+        onEvent: handleWatchEdgeBack
+      )
+      .frame(width: 0, height: 0)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+    }
+  }
+
+  private func handleWatchEdgeBack(_ event: WatchEdgeBackEvent) {
+    guard showsWatch, !isFinishingWatchDismiss else { return }
+    switch event {
+    case .changed(let translation, let width):
+      watchDragWidth = max(1, width)
+      guard !reduceMotion else { return }
+      watchDragOffset = min(watchDragWidth, max(0, translation))
+    case .ended(let translation, let velocity, let width):
+      let containerWidth = max(1, width)
+      watchDragWidth = containerWidth
+      let projected = translation + velocity * 0.2
+      let shouldDismiss = velocity >= -250 && (translation > containerWidth * 0.35 || projected > containerWidth * 0.5)
+      if shouldDismiss {
+        if reduceMotion {
           browsePosts()
+        } else {
+          let token = UUID()
+          watchDismissToken = token
+          isFinishingWatchDismiss = true
+          withAnimation(.spring(duration: 0.25, bounce: 0)) {
+            watchDragOffset = containerWidth
+          } completion: {
+            guard watchDismissToken == token else { return }
+            browsePosts()
+          }
         }
+      } else if reduceMotion {
+        watchDragOffset = 0
+      } else {
+        withAnimation(.spring(duration: 0.25, bounce: 0)) {
+          watchDragOffset = 0
+        }
+      }
+    case .cancelled:
+      if reduceMotion {
+        watchDragOffset = 0
+      } else {
+        withAnimation(.spring(duration: 0.25, bounce: 0)) {
+          watchDragOffset = 0
+        }
+      }
     }
   }
 
@@ -116,5 +168,171 @@ extension SessionPostsView {
       rootPosts.indices.contains(index + delta)
     else { return }
     watchPostID = rootPosts[index + delta].rootID
+  }
+}
+
+private enum WatchEdgeBackEvent {
+  case changed(translation: CGFloat, width: CGFloat)
+  case ended(translation: CGFloat, velocity: CGFloat, width: CGFloat)
+  case cancelled
+}
+
+private struct WatchEdgeBackRecognizerBridge: UIViewControllerRepresentable {
+  let isEnabled: Bool
+  let isRightToLeft: Bool
+  let onEvent: (WatchEdgeBackEvent) -> Void
+
+  func makeUIViewController(context: Context) -> WatchEdgeBackController {
+    WatchEdgeBackController(isEnabled: isEnabled, isRightToLeft: isRightToLeft, onEvent: onEvent)
+  }
+
+  func updateUIViewController(_ controller: WatchEdgeBackController, context: Context) {
+    controller.update(isEnabled: isEnabled, isRightToLeft: isRightToLeft, onEvent: onEvent)
+  }
+
+  static func dismantleUIViewController(_ controller: WatchEdgeBackController, coordinator: ()) {
+    controller.detach()
+  }
+}
+
+private final class WatchEdgeBackController: UIViewController, UIGestureRecognizerDelegate {
+  private var isEnabled: Bool
+  private var isRightToLeft: Bool
+  private var onEvent: ((WatchEdgeBackEvent) -> Void)?
+  private weak var attachedView: UIView?
+  private lazy var recognizer: UIScreenEdgePanGestureRecognizer = {
+    let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgePan(_:)))
+    gesture.delegate = self
+    gesture.cancelsTouchesInView = true
+    gesture.edges = isRightToLeft ? .right : .left
+    gesture.isEnabled = isEnabled
+    return gesture
+  }()
+
+  init(isEnabled: Bool, isRightToLeft: Bool, onEvent: @escaping (WatchEdgeBackEvent) -> Void) {
+    self.isEnabled = isEnabled
+    self.isRightToLeft = isRightToLeft
+    self.onEvent = onEvent
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func loadView() {
+    let container = UIView()
+    container.isHidden = true
+    container.isUserInteractionEnabled = false
+    view = container
+  }
+
+  override func didMove(toParent parent: UIViewController?) {
+    super.didMove(toParent: parent)
+    syncWithHostView()
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    syncWithHostView()
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    syncWithHostView()
+  }
+
+  func update(isEnabled: Bool, isRightToLeft: Bool, onEvent: @escaping (WatchEdgeBackEvent) -> Void) {
+    self.isEnabled = isEnabled
+    self.isRightToLeft = isRightToLeft
+    self.onEvent = onEvent
+    syncWithHostView()
+  }
+
+  func detach() {
+    recognizer.isEnabled = false
+    attachedView?.removeGestureRecognizer(recognizer)
+    attachedView = nil
+    onEvent = nil
+  }
+
+  private var hostViewController: UIViewController? {
+    var current = parent
+    while let next = current?.parent, !(next is UINavigationController), !(next is UITabBarController) {
+      current = next
+    }
+    return current
+  }
+
+  private var hasPresentedModal: Bool {
+    hostViewController?.presentedViewController != nil
+      || navigationController?.presentedViewController != nil
+  }
+
+  private func syncWithHostView() {
+    let targetView = hostViewController?.view
+    if let previousView = attachedView, previousView !== targetView {
+      previousView.removeGestureRecognizer(recognizer)
+    }
+    attachedView = targetView
+    guard let targetView else { return }
+    let targetEdges: UIRectEdge = isRightToLeft ? .right : .left
+    if recognizer.edges != targetEdges {
+      recognizer.edges = targetEdges
+    }
+    if recognizer.isEnabled != isEnabled {
+      recognizer.isEnabled = isEnabled
+    }
+    if recognizer.view !== targetView {
+      targetView.addGestureRecognizer(recognizer)
+    }
+  }
+
+  @objc private func handleEdgePan(_ sender: UIScreenEdgePanGestureRecognizer) {
+    guard let hostView = attachedView else { return }
+    let width = max(1, hostView.bounds.width)
+    let sign: CGFloat = isRightToLeft ? -1 : 1
+    let translation = max(0, sign * sender.translation(in: hostView).x)
+    let velocity = sign * sender.velocity(in: hostView).x
+    switch sender.state {
+    case .began, .changed:
+      onEvent?(.changed(translation: translation, width: width))
+    case .ended:
+      onEvent?(.ended(translation: translation, velocity: velocity, width: width))
+    case .cancelled, .failed:
+      onEvent?(.cancelled)
+    default:
+      break
+    }
+  }
+
+  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    guard isEnabled,
+      gestureRecognizer === recognizer,
+      let hostView = attachedView,
+      !hasPresentedModal
+    else { return false }
+    let velocity = recognizer.velocity(in: hostView)
+    let translation = recognizer.translation(in: hostView)
+    let sign: CGFloat = isRightToLeft ? -1 : 1
+    let horizontalVelocity = sign * velocity.x
+    if horizontalVelocity != 0 || velocity.y != 0 {
+      return horizontalVelocity > 0 && horizontalVelocity > abs(velocity.y)
+    }
+    let horizontalTranslation = sign * translation.x
+    return horizontalTranslation > 0 && horizontalTranslation > abs(translation.y)
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    guard isEnabled,
+      gestureRecognizer === recognizer,
+      otherGestureRecognizer !== gestureRecognizer,
+      !(otherGestureRecognizer is UIScreenEdgePanGestureRecognizer)
+    else { return false }
+    return otherGestureRecognizer is UIPanGestureRecognizer
   }
 }
