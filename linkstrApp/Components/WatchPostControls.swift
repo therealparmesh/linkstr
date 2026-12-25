@@ -33,7 +33,6 @@ struct WatchPostControls<Content: View>: View {
   private var isExpanded: Bool { summary.expanded }
   @State private var headerHeight = LinkstrTheme.minimumInteractiveDimension
   @State private var contentHeight: CGFloat = .infinity
-  @State private var detailsPosition = ScrollPosition(edge: .top)
 
   var body: some View {
     GeometryReader { proxy in
@@ -47,14 +46,22 @@ struct WatchPostControls<Content: View>: View {
         style: .continuous
       )
       VStack(spacing: 0) {
-        handle
+        header
           .onGeometryChange(for: CGFloat.self) {
             $0.size.height
           } action: {
             headerHeight = $0
           }
-        detailsScrollView(availableHeight: max(1, min(proxy.size.height / 2, availableHeight - headerHeight)))
-        if !isExpanded { WatchReactionActions(summary: summary) }
+        ZStack(alignment: .topLeading) {
+          if isExpanded {
+            detailsView(availableHeight: max(1, min(proxy.size.height / 2, availableHeight - headerHeight)))
+              .transition(.identity)
+          } else {
+            collapsedBody
+              .transition(.identity)
+          }
+        }
+        .clipped()
       }
       .padding(.bottom, playbackControlsHeight == 0 ? LinkstrTheme.metaSpacing : 0)
       .onGeometryChange(for: CGFloat.self) {
@@ -91,7 +98,12 @@ struct WatchPostControls<Content: View>: View {
     .accessibilityAction(.escape) { setExpanded(false) }
   }
 
-  private func detailsScrollView(availableHeight: CGFloat) -> some View {
+  private var collapsedCaption: String? {
+    let preview = summary.note ?? (showsLinkPreview ? nil : summary.caption)
+    return preview.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+  }
+
+  private func detailsView(availableHeight: CGFloat) -> some View {
     ScrollView {
       content(WatchReactionActions(summary: summary))
         .padding(.bottom, LinkstrTheme.compactSpacing)
@@ -101,55 +113,66 @@ struct WatchPostControls<Content: View>: View {
           contentHeight = $0
         }
     }
-    .scrollPosition($detailsPosition, anchor: .top)
     .scrollBounceBehavior(.basedOnSize)
-    .onChange(of: isExpanded) { _, expanded in
-      if expanded { detailsPosition.scrollTo(edge: .top) }
-    }
-    .frame(height: isExpanded ? min(contentHeight, availableHeight) : 0)
-    .clipped()
-    .allowsHitTesting(isExpanded)
-    .accessibilityHidden(!isExpanded)
+    .frame(height: min(contentHeight, availableHeight), alignment: .top)
   }
 
-  private var handle: some View {
-    let preview = summary.note ?? (showsLinkPreview ? nil : summary.caption)
-    let caption = isExpanded ? nil : preview.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-    return Button {
-      setExpanded(!isExpanded)
-    } label: {
-      VStack(alignment: .leading, spacing: LinkstrTheme.compactSpacing) {
-        HStack(alignment: .center, spacing: LinkstrTheme.rowSpacing) {
-          let layout =
-            dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: LinkstrTheme.metaSpacing))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: LinkstrTheme.compactSpacing))
-          layout {
-            Text(summary.author).font(LinkstrTheme.font(.caption, weight: .semibold)).lineLimit(1)
-            Text(summary.timestamp).font(LinkstrTheme.font(.caption)).lineLimit(1)
-          }
-          .foregroundStyle(LinkstrTheme.textSecondary)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          Image(systemName: "chevron.up")
-            .font(LinkstrTheme.font(.subheadline, weight: .semibold))
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .foregroundStyle(LinkstrTheme.textSecondary)
-            .rotationEffect(.degrees(isExpanded ? 180 : 0))
-            .frame(width: LinkstrTheme.minimumInteractiveDimension)
-            .accessibilityHidden(true)
-        }
-        .padding(.trailing, -LinkstrTheme.toolbarOpticalInset)
-        if let caption {
+  private var collapsedBody: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if let caption = collapsedCaption {
+        Button {
+          setExpanded(true)
+        } label: {
           Text(caption)
             .font(LinkstrTheme.font(.subheadline))
             .foregroundStyle(LinkstrTheme.textPrimary)
             .lineLimit(verticalSizeClass == .compact ? 1 : 2)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, LinkstrTheme.screenHorizontalPadding)
+            .padding(.bottom, LinkstrTheme.metaSpacing)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHidden(true)
+        .contextMenu {
+          if summary.note != nil, let editNote = summary.editNote {
+            Button("edit note", systemImage: "pencil", action: editNote)
+          }
         }
       }
+      WatchReactionActions(summary: summary)
+    }
+  }
+
+  private var header: some View {
+    let caption = isExpanded ? nil : collapsedCaption
+    return Button {
+      setExpanded(!isExpanded)
+    } label: {
+      HStack(alignment: .center, spacing: LinkstrTheme.rowSpacing) {
+        let layout =
+          dynamicTypeSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: LinkstrTheme.metaSpacing))
+          : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: LinkstrTheme.compactSpacing))
+        layout {
+          Text(summary.author).font(LinkstrTheme.font(.caption, weight: .semibold)).lineLimit(1)
+          Text(summary.timestamp).font(LinkstrTheme.font(.caption)).lineLimit(1)
+        }
+        .foregroundStyle(LinkstrTheme.textSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Image(systemName: "chevron.up")
+          .font(LinkstrTheme.font(.subheadline, weight: .semibold))
+          .dynamicTypeSize(...DynamicTypeSize.xLarge)
+          .foregroundStyle(LinkstrTheme.textSecondary)
+          .rotationEffect(.degrees(isExpanded ? 180 : 0))
+          .frame(width: LinkstrTheme.minimumInteractiveDimension)
+          .accessibilityHidden(true)
+      }
+      .padding(.trailing, -LinkstrTheme.toolbarOpticalInset)
       .padding(.horizontal, LinkstrTheme.screenHorizontalPadding)
       .padding(.top, LinkstrTheme.panelPadding)
-      .padding(.bottom, isExpanded ? LinkstrTheme.compactSpacing : LinkstrTheme.metaSpacing)
+      .padding(.bottom, LinkstrTheme.compactSpacing)
       .frame(maxWidth: .infinity, minHeight: LinkstrTheme.minimumInteractiveDimension, alignment: .top)
       .contentShape(Rectangle())
     }

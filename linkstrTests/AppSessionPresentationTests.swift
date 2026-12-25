@@ -375,11 +375,14 @@ final class PostDetailMenuTests: AppSessionTestCase {
       previousKey?.makeKeyAndVisible()
     }
     let deadline = Date().addingTimeInterval(5)
-    while !(hasScrollView(in: host.view) && menuButtons(in: host.view).count == menuCase.expectedMenus),
-      Date() < deadline
-    { try? await Task.sleep(for: .milliseconds(20)) }
+    if menuCase.expectedMenus > 0 {
+      while menuButtons(in: host.view).count != menuCase.expectedMenus, Date() < deadline {
+        try? await Task.sleep(for: .milliseconds(20))
+      }
+    } else {
+      try? await Task.sleep(for: .milliseconds(150))
+    }
     let buttons = menuButtons(in: host.view)
-    XCTAssertTrue(hasScrollView(in: host.view), menuCase.name)
     XCTAssertEqual(buttons.count, menuCase.expectedMenus, menuCase.name)
     for button in buttons {
       XCTAssertEqual(button.bounds.size.width, LinkstrTheme.minimumInteractiveDimension, accuracy: 0.5, menuCase.name)
@@ -387,13 +390,8 @@ final class PostDetailMenuTests: AppSessionTestCase {
     }
   }
 
-  private func hasScrollView(in view: UIView) -> Bool {
-    view is UIScrollView || view.subviews.contains(where: hasScrollView(in:))
-  }
-
   private func menuButtons(in view: UIView) -> [UIButton] {
-    let here: [UIButton] =
-      (view as? UIButton).map { $0.interactions.contains { $0 is UIContextMenuInteraction } ? [$0] : [] } ?? []
-    return here + view.subviews.flatMap(menuButtons(in:))
+    ((view as? UIButton).flatMap { $0.interactions.contains { $0 is UIContextMenuInteraction } ? [$0] : nil } ?? [])
+      + view.subviews.flatMap(menuButtons(in:))
   }
 }

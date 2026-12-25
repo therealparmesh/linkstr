@@ -41,11 +41,13 @@ struct WatchLinkPreview: View {
             .font(LinkstrTheme.font(.body))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
+            .transition(.identity)
         } else if !detailsExpanded, let title = LinkstrPostPreview.title(for: post) {
           Text(title)
             .font(LinkstrTheme.font(.title2, weight: .semibold))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
+            .transition(.identity)
         }
         if let sourceURL {
           Button {
