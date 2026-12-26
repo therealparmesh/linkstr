@@ -24,11 +24,14 @@ struct RootView: View {
   @EnvironmentObject private var deepLinkHandler: DeepLinkHandler
   @ObservedObject private var pushNotifications: PushNotificationService
   @State private var sharedPlaybackReloadID = 0
-  @State private var toasts = LinkstrToastPresenter()
-  @State private var selectedTab: AppTab = .sessions
+  @State private var toasts: LinkstrToastPresenter
 
-  init(pushNotifications: PushNotificationService? = nil) {
+  init(
+    pushNotifications: PushNotificationService? = nil,
+    toasts: LinkstrToastPresenter? = nil
+  ) {
     self.pushNotifications = pushNotifications ?? .shared
+    _toasts = State(initialValue: toasts ?? LinkstrToastPresenter())
   }
 
   private var presentedDeepLink: PresentedDeepLink? {
@@ -72,6 +75,30 @@ struct RootView: View {
       && session.identityService.pubkeyHex != nil
   }
 
+  private var canOpenRelaySettings: Bool {
+    session.didFinishBoot
+      && !session.shouldShowOnboarding
+      && !session.didRestoreBackup
+      && session.restoreRecoveryError == nil
+      && session.identityLoadError == nil
+  }
+
+  private var errorToastScope: String? {
+    if session.restoreRecoveryError != nil { return "restore-recovery" }
+    if session.didRestoreBackup { return "restoring-backup" }
+    if session.didFinishBoot, session.identityLoadError != nil { return "identity-recovery" }
+    guard session.hasIdentity, let ownerPubkey = session.identityService.pubkeyHex else { return nil }
+    return "account:\(ownerPubkey)"
+  }
+
+  private var presentableComposeError: String? {
+    session.shouldPresentComposeErrorToast ? session.composeError : nil
+  }
+
+  private var relayConnectivityState: AppSession.RelayConnectivityState {
+    session.relayConnectivityState(for: session.configuredRelays.filter(\.isEnabled))
+  }
+
   private var canPresentMediaSave: Bool {
     session.didFinishBoot
       && !session.isRestoringBackup
@@ -111,7 +138,6 @@ struct RootView: View {
         } else {
           MainTabView(
             ownerPubkey: session.identityService.pubkeyHex ?? "",
-            selectedTab: $selectedTab,
             relaySettingsRequest: toasts.relaySettingsRequest
           )
           .environment(\.isUnderlyingMediaCovered, presentedDeepLink != nil)
@@ -139,20 +165,24 @@ struct RootView: View {
       session.pendingSessionNavigationRequest = request
       pushNotifications.clearPendingNavigation(id: request.id)
     }
-    .onChange(of: session.shouldShowOnboarding) { _, shouldShowOnboarding in
-      if shouldShowOnboarding {
-        selectedTab = .sessions
-      }
-    }
-    .onChange(of: session.composeError) { _, newValue in
+    .onChange(of: presentableComposeError, initial: true) { _, newValue in
       guard let newValue, !newValue.isEmpty else { return }
-      guard session.shouldPresentComposeErrorToast else { return }
       toasts.show(
         newValue,
         isSuccess: false,
-        opensRelaySettings: session.isRelayConnectionAlertMessage(newValue)
+        opensRelaySettings: canOpenRelaySettings && session.isRelayConnectionAlertMessage(newValue),
+        scope: errorToastScope
       )
       session.composeError = nil
+    }
+    .onChange(of: errorToastScope) { _, scope in
+      toasts.dismissErrors(outside: scope)
+    }
+    .onChange(of: relayConnectivityState) { _, state in
+      toasts.dismissError(matching: session.staleRelayAlertMessages(for: state))
+    }
+    .onChange(of: session.foregroundCycleID) { _, _ in
+      toasts.dismissError(matching: [session.relayOfflineMessage])
     }
     .onReceive(NotificationCenter.default.publisher(for: .linkstrSuccessToast)) { notification in
       guard let message = notification.object as? String else { return }

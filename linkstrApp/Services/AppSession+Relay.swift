@@ -26,6 +26,7 @@ extension AppSession {
 
   func beginForegroundCycle() {
     isForeground = true
+    foregroundCycleID += 1
     observedHealthyRelayThisForeground = false
     hasShownOfflineToastForCurrentOutage = false
     clearOfflineToastIfPresent()

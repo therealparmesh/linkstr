@@ -355,31 +355,17 @@ final class PostDetailMenuTests: AppSessionTestCase {
   private func assertMenuButtons(
     _ menuCase: MenuCase, owner: String, session: AppSession, container: ModelContainer
   ) async throws {
-    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    let previousKey = scene.windows.first { !$0.isHidden && $0.windowLevel == .normal }
-    let window = UIWindow(windowScene: scene)
-    let host = UIHostingController(
-      rootView: PostDetailView(
+    let host = try showHostedView(
+      PostDetailView(
         ownerPubkey: owner, sessionID: "s", postID: menuCase.postID,
         sender: menuCase.canDelete ? "you" : "alex", contacts: [:], back: {},
         canDelete: menuCase.canDelete, watchInsets: EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0),
         isCovered: false, delete: {}
       ).environmentObject(session).modelContainer(container))
-    window.rootViewController = host
-    window.makeKeyAndVisible()
-    window.layoutIfNeeded()
-    defer {
-      window.isHidden = true
-      window.rootViewController = nil
-      window.windowScene = nil
-      previousKey?.makeKeyAndVisible()
-    }
-    let deadline = Date().addingTimeInterval(5)
     if menuCase.expectedMenus > 0 {
-      while menuButtons(in: host.view).count != menuCase.expectedMenus, Date() < deadline {
-        try? await Task.sleep(for: .milliseconds(20))
-      }
+      await waitUntil { self.menuButtons(in: host.view).count == menuCase.expectedMenus }
     } else {
+      await waitUntil { !host.view.subviews.isEmpty }
       try? await Task.sleep(for: .milliseconds(150))
     }
     let buttons = menuButtons(in: host.view)

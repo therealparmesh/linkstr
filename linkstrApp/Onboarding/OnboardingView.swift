@@ -4,6 +4,7 @@ import UIKit
 struct OnboardingView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(LinkstrToastPresenter.self) private var toasts: LinkstrToastPresenter?
   @EnvironmentObject private var session: AppSession
   @FocusState private var isEditingField: Bool
   @State private var secretKey = ""
@@ -45,6 +46,9 @@ struct OnboardingView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { isSecretKeyVisible = false }
+    }
+    .onChange(of: secretKey) { _, _ in
+      toasts?.dismissError(matching: [IdentityError.invalidNsec.localizedDescription])
     }
     .onChange(of: createdProfileName) { _, _ in
       accountFeedback.clear()

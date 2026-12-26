@@ -91,7 +91,7 @@ final class NotificationNavigationTests: AppSessionTestCase {
     ]
     notifications.enqueueNavigation(userInfo: reaction)
 
-    let host = try show(
+    let host = try showHostedView(
       RootView(pushNotifications: notifications)
         .environmentObject(session)
         .environmentObject(deepLinks)
@@ -119,9 +119,16 @@ final class NotificationNavigationTests: AppSessionTestCase {
       return current !== reactionStack && current.viewControllers.count == 2
     }
 
+    let replacedStack = try XCTUnwrap(navigationController(in: host))
     notifications.enqueueNavigation(userInfo: reaction)
     notifications.enqueueNavigation(userInfo: ["conversation_id": "other-session"])
-    await waitUntil { notifications.pendingNavigation == nil && session.pendingSessionNavigationRequest == nil }
+    await waitUntil {
+      guard let current = self.navigationController(in: host) else { return false }
+      return current !== replacedStack
+        && current.viewControllers.count == 2
+        && notifications.pendingNavigation == nil
+        && session.pendingSessionNavigationRequest == nil
+    }
   }
 
   private func verifyNotificationDismissesCovers(
@@ -210,7 +217,7 @@ final class NotificationNavigationTests: AppSessionTestCase {
     posts.forEach { context.insert($0) }
     try context.save()
 
-    let host = try show(
+    let host = try showHostedView(
       NavigationStack {
         SessionPostsView(
           ownerPubkey: owner, sessionID: "session", startingWatchPostID: "post-3"
@@ -227,7 +234,7 @@ final class NotificationNavigationTests: AppSessionTestCase {
 extension NotificationNavigationTests {
   func testNativeBackSwipeEnablesInteractivePopOnPushedViewsAndRestoresDelegate() async throws {
     let model = BackSwipeTestModel()
-    let host = try show(
+    let host = try showHostedView(
       BackSwipeTestHarness(model: model) {
         Color.clear.toolbarVisibility(.hidden, for: .navigationBar).linkstrNativeBackSwipe()
       })
@@ -276,7 +283,7 @@ extension NotificationNavigationTests {
     try context.save()
 
     let model = BackSwipeTestModel()
-    let host = try show(
+    let host = try showHostedView(
       BackSwipeTestHarness(model: model) {
         SessionPostsView(ownerPubkey: owner, sessionID: "session", startingWatchPostID: "post-0")
       }.environmentObject(session).modelContainer(container))
@@ -303,6 +310,34 @@ extension NotificationNavigationTests {
         && navGesture.delegate?.gestureRecognizer?(navGesture, shouldBeRequiredToFailBy: pan) == true
     }
   }
+
+  func testConversationsViewResetsArchivedModeWhenLastArchivedSessionClears() async throws {
+    let (session, container) = try makeSession()
+    try session.identityService.createNewIdentity()
+    let owner = try XCTUnwrap(session.identityService.pubkeyHex)
+    defer { try? LocalDataCrypto.shared.clearKey(ownerPubkey: owner) }
+    let archived = try insertSessionFixture(
+      in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner,
+      memberPubkeys: [owner], sessionID: "archived-only"
+    )
+    archived.isArchived = true
+    try container.mainContext.save()
+
+    var showingArchived = true
+    _ = try showHostedView(
+      ConversationsView(
+        ownerPubkey: owner,
+        isShowingArchivedSessions: Binding(get: { showingArchived }, set: { showingArchived = $0 }),
+        createSession: {},
+        openSession: { _ in }
+      )
+      .environmentObject(session)
+      .modelContainer(container)
+    )
+    archived.isArchived = false
+    try container.mainContext.save()
+    await waitUntil { !showingArchived }
+  }
 }
 
 @MainActor @Observable
@@ -326,31 +361,6 @@ private struct BackSwipeTestHarness<Destination: View>: View {
 }
 
 private extension NotificationNavigationTests {
-  func show(_ content: some View) throws -> UIViewController {
-    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    let previousKeyWindow = scene.windows.first { !$0.isHidden && $0.windowLevel == .normal }
-    let window = UIWindow(windowScene: scene)
-    let host = UIHostingController(rootView: content)
-    window.rootViewController = host
-    window.makeKeyAndVisible()
-    window.layoutIfNeeded()
-    addTeardownBlock { @MainActor [weak host] in
-      // Let UIKit finish releasing SwiftData queries before the test drops its store.
-      if host?.presentedViewController != nil {
-        if host?.presentedViewController?.isBeingDismissed == false {
-          host?.dismiss(animated: false)
-        }
-        await self.waitUntil { host?.presentedViewController == nil }
-      }
-      window.isHidden = true
-      window.rootViewController = nil
-      window.windowScene = nil
-      previousKeyWindow?.makeKeyAndVisible()
-      await self.waitUntil { host == nil }
-    }
-    return host
-  }
-
   func verifyLatePostScrollsWithoutOpening(
     in context: ModelContext, owner: String, host: UIViewController
   ) async throws {
@@ -377,23 +387,7 @@ private extension NotificationNavigationTests {
     return view.subviews.contains { self.hasScrolledList(in: $0) }
   }
 
-  func navigationController(in controller: UIViewController) -> UINavigationController? {
-    if let navigation = controller as? UINavigationController { return navigation }
-    return controller.children.lazy.compactMap { self.navigationController(in: $0) }.first
-  }
-
   func watchEdgeRecognizer(in view: UIView?) -> UIScreenEdgePanGestureRecognizer? {
     view?.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first
-  }
-
-  func waitUntil(
-    file: StaticString = #filePath, line: UInt = #line,
-    _ condition: () -> Bool
-  ) async {
-    let deadline = Date().addingTimeInterval(5)
-    while !condition(), Date() < deadline {
-      try? await Task.sleep(for: .milliseconds(20))
-    }
-    XCTAssertTrue(condition(), file: file, line: line)
   }
 }

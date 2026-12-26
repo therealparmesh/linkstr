@@ -12,9 +12,13 @@ final class AsyncRequestCacheTests: XCTestCase {
     }
     await fulfillment(of: [loader.started], timeout: 2)
 
+    let survivingStarted = expectation(description: "surviving request entered")
     let survivingRequest = Task {
-      await cache.value(for: "same") { await loader.load() }
+      survivingStarted.fulfill()
+      return await cache.value(for: "same") { await loader.load() }
     }
+    await fulfillment(of: [survivingStarted], timeout: 2)
+    await cache.invalidate("unrelated")
     cancelledRequest.cancel()
     await loader.finish()
 

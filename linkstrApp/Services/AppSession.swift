@@ -230,7 +230,7 @@ final class AppSession: ObservableObject {
   var pendingOfflineToastTask: Task<Void, Never>?
   var nostrStartupTask: Task<Void, Never>?
   var observedHealthyRelayThisForeground = false
-  var formMutationContexts: [UUID: (ownerPubkey: String?, serviceID: ObjectIdentifier)] = [:]
+  @Published var formMutationContexts: [UUID: (ownerPubkey: String?, serviceID: ObjectIdentifier)] = [:]
   var nostrStartupGeneration = 0
   var passiveOfflineToastGraceUntil: Date?
   var latestAppliedFollowListCreatedAt: Date?
@@ -263,6 +263,7 @@ final class AppSession: ObservableObject {
   @Published var pendingSessionNavigationRequest: SessionNavigationRequest?
   @Published var hasIdentity = false
   @Published var didFinishBoot = false
+  @Published var foregroundCycleID = 0
   @Published var bootStatusMessage = "loading account…"
   @Published var configuredRelays: [RelayEntity] = []
   @Published var pendingCreatedAccountNsec: String?

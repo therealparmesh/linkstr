@@ -63,6 +63,7 @@ final class LinkstrToastPresenter {
     let text: String
     let isSuccess: Bool
     let opensRelaySettings: Bool
+    let scope: String?
   }
 
   private(set) var message: Message?
@@ -78,8 +79,18 @@ final class LinkstrToastPresenter {
     headers.removeAll { $0 == id }
   }
 
-  func show(_ text: String, isSuccess: Bool, opensRelaySettings: Bool = false) {
-    message = Message(text: text, isSuccess: isSuccess, opensRelaySettings: opensRelaySettings)
+  func show(
+    _ text: String,
+    isSuccess: Bool,
+    opensRelaySettings: Bool = false,
+    scope: String? = nil
+  ) {
+    message = Message(
+      text: text,
+      isSuccess: isSuccess,
+      opensRelaySettings: opensRelaySettings,
+      scope: scope
+    )
     UIAccessibility.post(notification: .announcement, argument: text)
   }
 
@@ -87,6 +98,16 @@ final class LinkstrToastPresenter {
     guard let message, message.id == id else { return }
     self.message = nil
     if tapped && message.opensRelaySettings { openRelaySettings() }
+  }
+
+  func dismissErrors(outside scope: String?) {
+    guard let message, !message.isSuccess, message.scope != scope else { return }
+    self.message = nil
+  }
+
+  func dismissError(matching texts: Set<String>) {
+    guard let message, !message.isSuccess, texts.contains(message.text) else { return }
+    self.message = nil
   }
 
   func openRelaySettings() {

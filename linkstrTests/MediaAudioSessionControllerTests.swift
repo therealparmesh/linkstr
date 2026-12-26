@@ -217,17 +217,9 @@ final class WatchMediaLoadingLayoutTests: XCTestCase {
       window.windowScene = nil
       previousKey?.makeKeyAndVisible()
     }
-    let indicator = try XCTUnwrap(firstActivityIndicator(in: host.view))
+    let indicator = try XCTUnwrap(firstView(in: host.view) { $0 is UIActivityIndicatorView })
     let center = indicator.convert(CGPoint(x: indicator.bounds.midX, y: indicator.bounds.midY), to: window)
     return (center, window.bounds.midY)
-  }
-
-  private func firstActivityIndicator(in view: UIView) -> UIActivityIndicatorView? {
-    if let indicator = view as? UIActivityIndicatorView { return indicator }
-    for subview in view.subviews {
-      if let found = firstActivityIndicator(in: subview) { return found }
-    }
-    return nil
   }
 
   func testWatchPostControlsKeepsHeaderStationaryAndDetailsMutuallyExclusive() async throws {
@@ -297,8 +289,9 @@ final class WatchMediaLoadingLayoutTests: XCTestCase {
     window.rootViewController = host
     window.makeKeyAndVisible()
     window.layoutIfNeeded()
-    try? await Task.sleep(for: .milliseconds(100))
-    host.view.layoutIfNeeded()
+    await waitForWatchControlsLayout(in: host.view, expanded: expanded) {
+      measuredPanelHeight > 0 && (!expanded || expandedMarkerCount > 0)
+    }
     defer {
       window.isHidden = true
       window.rootViewController = nil
@@ -313,6 +306,22 @@ final class WatchMediaLoadingLayoutTests: XCTestCase {
       expandedMarkerCount: expandedMarkerCount,
       hasScrollView: hasScroll
     )
+  }
+
+  private func waitForWatchControlsLayout(
+    in view: UIView, expanded: Bool, ready: () -> Bool
+  ) async {
+    let deadline = Date().addingTimeInterval(2)
+    while Date() < deadline {
+      view.layoutIfNeeded()
+      let settledExpanded = !expanded || firstView(in: view) { $0 is UIScrollView } != nil
+      if ready(), settledExpanded {
+        try? await Task.sleep(for: .milliseconds(30))
+        view.layoutIfNeeded()
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(15))
+    }
   }
 
   private func firstView(in view: UIView, where predicate: (UIView) -> Bool) -> UIView? {

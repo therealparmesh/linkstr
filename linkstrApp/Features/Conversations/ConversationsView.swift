@@ -87,14 +87,20 @@ struct ConversationsView: View {
   }
 
   var body: some View {
+    let hasArchivedSessions = sessions.contains(where: \.isArchived)
     ConversationsContentView(
       hasSessions: !sessions.isEmpty,
       summaries: makeSummaries(),
       isShowingArchivedSessions: $isShowingArchivedSessions,
-      hasArchivedSessions: sessions.contains(where: \.isArchived),
+      hasArchivedSessions: hasArchivedSessions,
       createSession: createSession,
       openSession: openSession
     )
+    .onChange(of: hasArchivedSessions, initial: true) { _, hasArchived in
+      if !hasArchived, isShowingArchivedSessions {
+        isShowingArchivedSessions = false
+      }
+    }
   }
 
   private func makeSummaries() -> [SessionSummary] {

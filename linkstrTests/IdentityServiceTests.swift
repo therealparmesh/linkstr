@@ -110,8 +110,14 @@ final class IdentityServiceTests: AppSessionTestCase {
   func testSupersedingIdentityRetryRecoversWhilePreviousRetryIsSleeping() async throws {
     let keypair = try TestKeyMaterialFactory.makeKeypair()
     var result: IdentityService.LoadResult = .failed
+    let firstAttemptRan = expectation(description: "first retry attempt ran")
+    var fulfilledFirstAttempt = false
     let (session, _) = try makeSession(
       loadIdentity: { identityService in
+        if !fulfilledFirstAttempt {
+          fulfilledFirstAttempt = true
+          firstAttemptRan.fulfill()
+        }
         guard result == .loaded else { return result }
         try? identityService.importNsec(keypair.privateKey.nsec)
         return .loaded
@@ -123,7 +129,7 @@ final class IdentityServiceTests: AppSessionTestCase {
     session.didFinishBoot = true
     session.beginForegroundCycle()
     session.scheduleNostrStartup(maxAttempts: 2)
-    await Task.yield()
+    await fulfillment(of: [firstAttemptRan], timeout: asyncExpectationTimeoutSeconds)
 
     result = .loaded
     session.handleProtectedDataDidBecomeAvailable()

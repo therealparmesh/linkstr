@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 enum AppTab: String, Hashable {
@@ -25,41 +24,32 @@ enum AppTab: String, Hashable {
 
 struct MainTabView: View {
   @EnvironmentObject private var session: AppSession
-  private let ownerPubkey: String
-  @Binding private var selectedTab: AppTab
+  let ownerPubkey: String
   let relaySettingsRequest: UUID?
 
+  @State private var selectedTab: AppTab = .sessions
   @State private var isPresentingNewSession = false
   @State private var isPresentingAddContact = false
   @State private var isShowingArchivedSessions = false
   @State private var navigationPath: [AppRoute] = []
   @State private var navigationID = UUID()
 
-  @Query private var sessions: [SessionEntity]
-
-  init(ownerPubkey: String, selectedTab: Binding<AppTab>, relaySettingsRequest: UUID?) {
-    self.ownerPubkey = ownerPubkey
-    _selectedTab = selectedTab
-    self.relaySettingsRequest = relaySettingsRequest
-    _sessions = Query(
-      filter: #Predicate<SessionEntity> { session in
-        session.ownerPubkey == ownerPubkey
-      },
-      sort: [SortDescriptor(\SessionEntity.updatedAt, order: .reverse)]
-    )
-  }
-
-  private var archivedSessionCount: Int {
-    sessions.filter(\.isArchived).count
-  }
-
   var body: some View {
     NavigationStack(path: $navigationPath) {
       tabs
     }
     .id(navigationID)
-    .onReceive(session.$pendingSessionNavigationRequest.receive(on: RunLoop.main)) { _ in
-      navigateToPendingSessionIfNeeded()
+    .onChange(of: selectedTab) { oldValue, newValue in
+      if oldValue == .sessions, newValue != .sessions {
+        isShowingArchivedSessions = false
+      }
+    }
+    .onChange(of: session.pendingSessionNavigationRequest, initial: true) { _, request in
+      guard let request else { return }
+      navigate(to: request.path, tab: .sessions, id: request.id)
+      if session.pendingSessionNavigationRequest?.id == request.id {
+        session.clearPendingSessionNavigationRequest()
+      }
     }
     .onChange(of: relaySettingsRequest) { _, request in
       guard let request else { return }
@@ -86,11 +76,9 @@ struct MainTabView: View {
         .tabItem {
           Label(AppTab.you.title, systemImage: AppTab.you.systemImage)
         }
-
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .toolbarVisibility(.hidden, for: .navigationBar)
-
     .navigationDestination(for: AppRoute.self) { route in
       switch route {
       case .session(let sessionID, let postID):
@@ -107,16 +95,6 @@ struct MainTabView: View {
       }
     }
     .linkstrBarChrome()
-    .onChange(of: selectedTab) { oldValue, newValue in
-      if oldValue == .sessions, newValue != .sessions {
-        isShowingArchivedSessions = false
-      }
-    }
-    .onChange(of: archivedSessionCount) { _, count in
-      if count == 0, isShowingArchivedSessions {
-        isShowingArchivedSessions = false
-      }
-    }
     .sheet(isPresented: $isPresentingNewSession) {
       NewSessionSheet(ownerPubkey: ownerPubkey)
     }
@@ -138,12 +116,12 @@ struct MainTabView: View {
     case .contacts:
       ContactsView(
         ownerPubkey: ownerPubkey,
-        openAddedYou: { navigationPath.append(.addedYou) },
+        openAddedYou: { navigationPath = [.addedYou] },
         nostrService: session.nostrService,
         addContact: { isPresentingAddContact = true }
       )
     case .you:
-      YouView { navigationPath.append(.settings()) }
+      YouView { navigationPath = [.settings()] }
     }
   }
 
@@ -152,18 +130,13 @@ struct MainTabView: View {
     navigationPath = [.session(sessionID)]
   }
 
-  private func navigateToPendingSessionIfNeeded() {
-    guard let request = session.pendingSessionNavigationRequest else { return }
-    navigate(to: request.path, tab: .sessions, id: request.id)
-    session.clearPendingSessionNavigationRequest()
-  }
-
   private func navigate(to path: [AppRoute], tab: AppTab, id: UUID) {
     selectedTab = tab
     isPresentingNewSession = false
     isPresentingAddContact = false
+    isShowingArchivedSessions = false
     navigationPath = path
-    // Replace the stack's identity to dismiss any child sheet, even for the same destination.
+    // Replace the stack identity to dismiss any child sheet, even for the same destination.
     navigationID = id
   }
 }

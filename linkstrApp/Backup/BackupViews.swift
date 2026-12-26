@@ -65,6 +65,7 @@ struct RestoreBackupButton: View {
     let backup: LinkstrBackup
   }
 
+  @Environment(LinkstrToastPresenter.self) private var toasts: LinkstrToastPresenter?
   @EnvironmentObject private var session: AppSession
   @State private var isImporting = false
   @State private var isReading = false
@@ -83,6 +84,7 @@ struct RestoreBackupButton: View {
   private var importButton: some View {
     Button {
       importError = nil
+      toasts?.dismissError(matching: [IdentityError.invalidNsec.localizedDescription])
       isImporting = true
     } label: {
       LinkstrActionButtonLabel(

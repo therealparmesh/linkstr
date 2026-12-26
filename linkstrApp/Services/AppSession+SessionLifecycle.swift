@@ -45,8 +45,8 @@ extension AppSession {
       composeError = error.localizedDescription
     }
     bootStatusMessage = "starting session…"
-    didFinishBoot = true
     beginForegroundCycle()
+    didFinishBoot = true
     scheduleNostrStartup(maxAttempts: IdentityLoadRetryDefaults.activeAttempts)
   }
 

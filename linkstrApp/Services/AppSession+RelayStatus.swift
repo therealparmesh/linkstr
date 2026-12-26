@@ -46,6 +46,21 @@ extension AppSession {
       || message == NostrServiceError.publishTimedOut.localizedDescription
   }
 
+  func staleRelayAlertMessages(for state: RelayConnectivityState) -> Set<String> {
+    switch state {
+    case .online:
+      return [relayOfflineMessage, noEnabledRelaysMessage, relayReadOnlyMessage]
+    case .readOnly:
+      return [relayOfflineMessage, noEnabledRelaysMessage]
+    case .connecting:
+      return [noEnabledRelaysMessage]
+    case .offline:
+      return [noEnabledRelaysMessage, relayReadOnlyMessage]
+    case .noEnabledRelays:
+      return [relayOfflineMessage, relayReadOnlyMessage]
+    }
+  }
+
   func relayConnectivityState(for enabledRelays: [RelayEntity]) -> RelayConnectivityState {
     guard !enabledRelays.isEmpty else { return .noEnabledRelays }
 
@@ -94,17 +109,14 @@ extension AppSession {
   func scheduleOfflineToastReevaluation(at deadline: Date) {
     guard pendingOfflineToastTask == nil else { return }
     let delay = max(0, deadline.timeIntervalSinceNow)
-    pendingOfflineToastTask = Task { [weak self] in
+    pendingOfflineToastTask = Task { @MainActor [weak self] in
       if delay > 0 {
-        try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        try? await Task.sleep(nanoseconds: UInt64(ceil(delay * 1_000_000_000)))
       }
-      guard !Task.isCancelled else { return }
-      await MainActor.run { [weak self] in
-        guard let self else { return }
-        defer { self.pendingOfflineToastTask = nil }
-        guard self.isForeground else { return }
-        try? self.refreshRelayConnectivityAlert()
-      }
+      guard let self, !Task.isCancelled else { return }
+      self.pendingOfflineToastTask = nil
+      guard self.isForeground else { return }
+      try? self.refreshRelayConnectivityAlert()
     }
   }
 
@@ -180,6 +192,7 @@ extension AppSession {
   }
 
   func clearRelayRuntimeTracking() {
+    guard !relayRuntimeStatusByURL.isEmpty else { return }
     relayRuntimeStatusByURL.removeAll()
   }
 

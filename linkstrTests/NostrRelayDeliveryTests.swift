@@ -247,18 +247,19 @@ private final class SilentWebSocketRelay: @unchecked Sendable {
       relay?.accept(connection)
     }
     let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
-      var didResume = false
       listener.stateUpdateHandler = { state in
-        guard !didResume else { return }
         switch state {
         case .ready:
           if let rawPort = listener.port?.rawValue {
-            didResume = true
+            listener.stateUpdateHandler = nil
             continuation.resume(returning: rawPort)
           }
         case .failed(let error):
-          didResume = true
+          listener.stateUpdateHandler = nil
           continuation.resume(throwing: error)
+        case .cancelled:
+          listener.stateUpdateHandler = nil
+          continuation.resume(throwing: CancellationError())
         default:
           break
         }

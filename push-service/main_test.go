@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -220,9 +221,9 @@ func TestPermanentAPNSErrorRemovesDevice(t *testing.T) {
 }
 
 func TestExpiredAPNSTokenDeletesDeviceWithoutRetry(t *testing.T) {
-	attempts := 0
+	var attempts atomic.Int32
 	apnsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		attempts++
+		attempts.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusGone)
 		_, _ = w.Write([]byte(`{"reason":"ExpiredToken"}`))
@@ -251,8 +252,8 @@ func TestExpiredAPNSTokenDeletesDeviceWithoutRetry(t *testing.T) {
 	if remainingDevices != 0 {
 		t.Fatalf("expected expired device token to be deleted, got %d remaining", remainingDevices)
 	}
-	if attempts != 1 {
-		t.Fatalf("expected 1 APNs attempt without retry, got %d", attempts)
+	if got := attempts.Load(); got != 1 {
+		t.Fatalf("expected 1 APNs attempt without retry, got %d", got)
 	}
 }
 
