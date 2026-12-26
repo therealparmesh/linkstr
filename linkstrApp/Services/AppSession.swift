@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import NostrSDK
 import SwiftData
@@ -230,7 +231,9 @@ final class AppSession: ObservableObject {
   var pendingOfflineToastTask: Task<Void, Never>?
   var nostrStartupTask: Task<Void, Never>?
   var observedHealthyRelayThisForeground = false
-  @Published var formMutationContexts: [UUID: (ownerPubkey: String?, serviceID: ObjectIdentifier)] = [:]
+  var formMutationContexts: [UUID: (ownerPubkey: String?, serviceID: ObjectIdentifier)] = [:] {
+    didSet { if composeError != nil { composeErrorDidChange.send() } }
+  }
   var nostrStartupGeneration = 0
   var passiveOfflineToastGraceUntil: Date?
   var latestAppliedFollowListCreatedAt: Date?
@@ -256,11 +259,17 @@ final class AppSession: ObservableObject {
   var suppressUnreadDuringHistoricalRestore = false
   var didEvalHistoricalUnreadPolicy = false
 
-  @Published var composeError: String?
+  let composeErrorDidChange = PassthroughSubject<Void, Never>()
+  var composeError: String? {
+    didSet { if composeError != nil { composeErrorDidChange.send() } }
+  }
   var preparedPrivatePreferenceOwner: String?
   var privatePreferenceSyncTask: Task<Void, Never>?
   let privatePreferenceStore: PrivatePreferenceStore
-  @Published var pendingSessionNavigationRequest: SessionNavigationRequest?
+  let pendingSessionNavigationDidChange = PassthroughSubject<Void, Never>()
+  var pendingSessionNavigationRequest: SessionNavigationRequest? {
+    didSet { if pendingSessionNavigationRequest != nil { pendingSessionNavigationDidChange.send() } }
+  }
   @Published var hasIdentity = false
   @Published var didFinishBoot = false
   @Published var foregroundCycleID = 0

@@ -44,12 +44,11 @@ struct MainTabView: View {
         isShowingArchivedSessions = false
       }
     }
-    .onChange(of: session.pendingSessionNavigationRequest, initial: true) { _, request in
-      guard let request else { return }
-      navigate(to: request.path, tab: .sessions, id: request.id)
-      if session.pendingSessionNavigationRequest?.id == request.id {
-        session.clearPendingSessionNavigationRequest()
-      }
+    .onAppear {
+      consumePendingSessionNavigation()
+    }
+    .onReceive(session.pendingSessionNavigationDidChange.receive(on: RunLoop.main)) {
+      consumePendingSessionNavigation()
     }
     .onChange(of: relaySettingsRequest) { _, request in
       guard let request else { return }
@@ -128,6 +127,14 @@ struct MainTabView: View {
   private func openSession(_ sessionID: String) {
     selectedTab = .sessions
     navigationPath = [.session(sessionID)]
+  }
+
+  private func consumePendingSessionNavigation() {
+    guard let request = session.pendingSessionNavigationRequest else { return }
+    navigate(to: request.path, tab: .sessions, id: request.id)
+    if session.pendingSessionNavigationRequest?.id == request.id {
+      session.clearPendingSessionNavigationRequest()
+    }
   }
 
   private func navigate(to path: [AppRoute], tab: AppTab, id: UUID) {

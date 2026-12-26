@@ -12,10 +12,8 @@ final class NotificationNavigationTests: AppSessionTestCase {
       (["conversation_id": "session", "type": "new_post", "event_id": "post"], true),
       (["conversation_id": "session", "type": "new_post", "event_id": "second"], true),
       (
-        [
-          "conversation_id": "session", "type": "new_emoji_reaction", "post_id": "post",
-          "event_id": "reaction"
-        ], true
+        ["conversation_id": "session", "type": "new_emoji_reaction", "post_id": "post", "event_id": "reaction"],
+        true
       ),
       (["conversation_id": "other", "type": "new_post", "event_id": "post"], false),
       (["conversation_id": "session", "type": "new_post", "event_id": "other"], false),
@@ -36,23 +34,12 @@ final class NotificationNavigationTests: AppSessionTestCase {
       (["conversation_id": 42], nil),
       (["conversation_id": " \n"], nil),
       (["conversation_id": " session "], [.session("session")]),
+      (["conversation_id": "session", "type": "new_post", "post_id": "ignored"], [.session("session")]),
+      (["conversation_id": "session", "type": "new_emoji_reaction", "event_id": "reaction"], [.session("session")]),
+      (["conversation_id": "session", "type": "new_emoji_reaction", "post_id": " "], [.session("session")]),
       (
-        ["conversation_id": "session", "type": "new_post", "post_id": "ignored"],
-        [.session("session")]
-      ),
-      (
-        ["conversation_id": "session", "type": "new_emoji_reaction", "event_id": "reaction"],
-        [.session("session")]
-      ),
-      (
-        ["conversation_id": "session", "type": "new_emoji_reaction", "post_id": " "],
-        [.session("session")]
-      ),
-      (
-        [
-          "conversation_id": "session", "type": "new_emoji_reaction", "post_id": " post ",
-          "event_id": "reaction"
-        ], [.session("session", scrollToPostID: "post")]
+        ["conversation_id": "session", "type": "new_emoji_reaction", "post_id": " post ", "event_id": "reaction"],
+        [.session("session", scrollToPostID: "post")]
       )
     ]
     for (payload, expected) in cases {
@@ -80,16 +67,18 @@ final class NotificationNavigationTests: AppSessionTestCase {
     session.refreshIdentityState()
     let owner = try XCTUnwrap(session.identityService.pubkeyHex)
     defer { try? LocalDataCrypto.shared.clearKey(ownerPubkey: owner) }
-    _ = try insertSessionFixture(
-      in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner,
-      memberPubkeys: [owner], sessionID: "session"
-    )
+    for sessionID in ["session", "other-session"] {
+      _ = try insertSessionFixture(
+        in: container.mainContext, ownerPubkey: owner, createdByPubkey: owner,
+        memberPubkeys: [owner], sessionID: sessionID
+      )
+    }
     let notifications = PushNotificationService()
     let deepLinks = DeepLinkHandler()
     let reaction: [AnyHashable: Any] = [
       "conversation_id": "session", "type": "new_emoji_reaction", "post_id": "post"
     ]
-    notifications.enqueueNavigation(userInfo: reaction)
+    notifications.enqueueNavigation(userInfo: ["conversation_id": "other-session"])
 
     let host = try showHostedView(
       RootView(pushNotifications: notifications)
@@ -97,58 +86,52 @@ final class NotificationNavigationTests: AppSessionTestCase {
         .environmentObject(deepLinks)
         .modelContainer(container))
 
+    await waitUntil { session.pendingSessionNavigationRequest?.sessionID == "other-session" }
+    notifications.enqueueNavigation(userInfo: reaction)
     await waitUntil { session.pendingSessionNavigationRequest?.postID == "post" }
     session.didFinishBoot = true
-    await waitUntil { self.navigationController(in: host)?.viewControllers.count == 2 }
-    try await verifyLatePostScrollsWithoutOpening(in: container.mainContext, owner: owner, host: host)
+    await waitUntil {
+      self.navigationController(in: host)?.viewControllers.count == 2
+        && session.pendingSessionNavigationRequest == nil
+    }
+    let coldTargetView = try XCTUnwrap(navigationController(in: host)?.topViewController?.view)
+    try await verifyLatePostScrollsWithoutOpening(
+      in: container.mainContext, owner: owner, sessionID: "session", postID: "post", targetView: coldTargetView)
 
-    await verifyNotificationDismissesCovers(deepLinks: deepLinks, notifications: notifications, host: host)
+    try await verifyNotificationDismissesCovers(
+      deepLinks: deepLinks, notifications: notifications, session: session, host: host)
     await verifyCrossRouteDeepLinkTransitions(deepLinks: deepLinks, host: host)
     deepLinks.clearPendingRoutes()
     await waitUntil { host.presentedViewController == nil }
 
+    let beforeReaction = try XCTUnwrap(navigationController(in: host))
     notifications.enqueueNavigation(userInfo: reaction)
-    await waitUntil {
-      notifications.pendingNavigation == nil && session.pendingSessionNavigationRequest == nil
-        && self.navigationController(in: host)?.viewControllers.count == 2
-    }
-    let reactionStack = try XCTUnwrap(navigationController(in: host))
+    let reactionStack = try await waitForReplacedStack(
+      after: beforeReaction, notifications: notifications, session: session, host: host)
     notifications.enqueueNavigation(userInfo: reaction)
-    await waitUntil {
-      guard let current = self.navigationController(in: host) else { return false }
-      return current !== reactionStack && current.viewControllers.count == 2
-    }
-
-    let replacedStack = try XCTUnwrap(navigationController(in: host))
-    notifications.enqueueNavigation(userInfo: reaction)
-    notifications.enqueueNavigation(userInfo: ["conversation_id": "other-session"])
-    await waitUntil {
-      guard let current = self.navigationController(in: host) else { return false }
-      return current !== replacedStack
-        && current.viewControllers.count == 2
-        && notifications.pendingNavigation == nil
-        && session.pendingSessionNavigationRequest == nil
-    }
+    let replacedStack = try await waitForReplacedStack(
+      after: reactionStack, notifications: notifications, session: session, host: host)
+    try await verifyRapidTapsLandOnLatestDestination(
+      owner: owner, after: replacedStack, notifications: notifications, session: session, host: host)
   }
 
   private func verifyNotificationDismissesCovers(
-    deepLinks: DeepLinkHandler, notifications: PushNotificationService, host: UIViewController
-  ) async {
+    deepLinks: DeepLinkHandler, notifications: PushNotificationService, session: AppSession, host: UIViewController
+  ) async throws {
     let present: [() -> Void] = [
       { deepLinks.pendingShareDraft = .init(url: "https://example.com/shared") },
       // Exercise the save recovery screen without depending on a remote download.
       { deepLinks.pendingMediaSaveDraft = .init(url: "invalid") },
       { _ = deepLinks.handle(url: URL(string: "linkstr://open?url=https%3A%2F%2Fexample.invalid")!) }
     ]
+    let firstPayload: [AnyHashable: Any] = ["conversation_id": "session", "type": "new_post"]
     for showPresentation in present {
       showPresentation()
       await waitUntil { host.presentedViewController != nil }
-      notifications.enqueueNavigation(userInfo: ["conversation_id": "session", "type": "new_post"])
-      await waitUntil {
-        host.presentedViewController == nil
-          && self.navigationController(in: host)?.viewControllers.count == 2
-          && notifications.pendingNavigation == nil
-      }
+      let previous = try XCTUnwrap(navigationController(in: host))
+      notifications.enqueueNavigation(userInfo: firstPayload)
+      _ = try await waitForReplacedStack(after: previous, notifications: notifications, session: session, host: host)
+      await waitUntil { host.presentedViewController == nil }
       XCTAssertNil(deepLinks.pendingShareDraft)
       XCTAssertNil(deepLinks.pendingMediaSaveDraft)
       XCTAssertNil(deepLinks.pendingSharedURL)
@@ -218,13 +201,8 @@ final class NotificationNavigationTests: AppSessionTestCase {
     try context.save()
 
     let host = try showHostedView(
-      NavigationStack {
-        SessionPostsView(
-          ownerPubkey: owner, sessionID: "session", startingWatchPostID: "post-3"
-        )
-      }
-      .environmentObject(session)
-      .modelContainer(container))
+      NavigationStack { SessionPostsView(ownerPubkey: owner, sessionID: "session", startingWatchPostID: "post-3") }
+        .environmentObject(session).modelContainer(container))
 
     await waitUntil { posts[3].readAt != nil && self.hasScrolledList(in: host.view) }
     XCTAssertTrue(posts.prefix(3).allSatisfy { $0.readAt == nil })
@@ -328,11 +306,8 @@ extension NotificationNavigationTests {
       ConversationsView(
         ownerPubkey: owner,
         isShowingArchivedSessions: Binding(get: { showingArchived }, set: { showingArchived = $0 }),
-        createSession: {},
-        openSession: { _ in }
-      )
-      .environmentObject(session)
-      .modelContainer(container)
+        createSession: {}, openSession: { _ in }
+      ).environmentObject(session).modelContainer(container)
     )
     archived.isArchived = false
     try container.mainContext.save()
@@ -361,24 +336,55 @@ private struct BackSwipeTestHarness<Destination: View>: View {
 }
 
 private extension NotificationNavigationTests {
+  func waitForReplacedStack(
+    after previous: UINavigationController,
+    notifications: PushNotificationService, session: AppSession, host: UIViewController
+  ) async throws -> UINavigationController {
+    await waitUntil {
+      guard let current = self.navigationController(in: host) else { return false }
+      return current !== previous
+        && current.viewControllers.count == 2
+        && notifications.pendingNavigation == nil
+        && session.pendingSessionNavigationRequest == nil
+    }
+    return try XCTUnwrap(navigationController(in: host))
+  }
+
+  func verifyRapidTapsLandOnLatestDestination(
+    owner: String, after replacedStack: UINavigationController,
+    notifications: PushNotificationService, session: AppSession, host: UIViewController
+  ) async throws {
+    // Use an uninserted post_id for the first tap so only landing on other-session/other-post can scroll.
+    notifications.enqueueNavigation(
+      userInfo: ["conversation_id": "session", "type": "new_emoji_reaction", "post_id": "stale-post"])
+    notifications.enqueueNavigation(
+      userInfo: ["conversation_id": "other-session", "type": "new_emoji_reaction", "post_id": "other-post"])
+    let rapidStack = try await waitForReplacedStack(
+      after: replacedStack, notifications: notifications, session: session, host: host)
+    let targetView = try XCTUnwrap(rapidStack.topViewController?.view)
+    try await verifyLatePostScrollsWithoutOpening(
+      in: session.modelContext, owner: owner, sessionID: "other-session", postID: "other-post", targetView: targetView)
+  }
+
   func verifyLatePostScrollsWithoutOpening(
-    in context: ModelContext, owner: String, host: UIViewController
+    in context: ModelContext, owner: String, sessionID: String, postID: String, targetView: UIView
   ) async throws {
     for index in 0..<40 {
+      let id = "\(sessionID)-filler-\(index)"
       context.insert(
         try SessionMessageEntity(
-          eventID: "filler-\(index)", ownerPubkey: owner, conversationID: "session", rootID: "filler-\(index)",
+          eventID: id, ownerPubkey: owner, conversationID: sessionID, rootID: id,
           kind: .root, senderPubkey: owner, url: nil, note: nil, timestamp: .now, linkType: .generic
         ))
     }
     let post = try SessionMessageEntity(
-      eventID: "post", ownerPubkey: owner, conversationID: "session", rootID: "post",
+      eventID: postID, ownerPubkey: owner, conversationID: sessionID, rootID: postID,
       kind: .root, senderPubkey: String(repeating: "b", count: 64), url: nil, note: nil,
       timestamp: .now.addingTimeInterval(-60), linkType: .generic
     )
     context.insert(post)
     try context.save()
-    await waitUntil { self.hasScrolledList(in: host.view) }
+    await waitUntil { self.hasScrolledList(in: targetView) }
     XCTAssertNil(post.readAt, "notification scrolling must not open the post detail")
   }
 

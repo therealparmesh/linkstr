@@ -91,10 +91,6 @@ struct RootView: View {
     return "account:\(ownerPubkey)"
   }
 
-  private var presentableComposeError: String? {
-    session.shouldPresentComposeErrorToast ? session.composeError : nil
-  }
-
   private var relayConnectivityState: AppSession.RelayConnectivityState {
     session.relayConnectivityState(for: session.configuredRelays.filter(\.isEnabled))
   }
@@ -165,15 +161,11 @@ struct RootView: View {
       session.pendingSessionNavigationRequest = request
       pushNotifications.clearPendingNavigation(id: request.id)
     }
-    .onChange(of: presentableComposeError, initial: true) { _, newValue in
-      guard let newValue, !newValue.isEmpty else { return }
-      toasts.show(
-        newValue,
-        isSuccess: false,
-        opensRelaySettings: canOpenRelaySettings && session.isRelayConnectionAlertMessage(newValue),
-        scope: errorToastScope
-      )
-      session.composeError = nil
+    .onAppear {
+      presentPendingComposeError()
+    }
+    .onReceive(session.composeErrorDidChange.receive(on: RunLoop.main)) {
+      presentPendingComposeError()
     }
     .onChange(of: errorToastScope) { _, scope in
       toasts.dismissErrors(outside: scope)
@@ -216,6 +208,16 @@ struct RootView: View {
       }
     }
     .environment(toasts)
+  }
+
+  private func presentPendingComposeError() {
+    guard session.shouldPresentComposeErrorToast, let newValue = session.takeComposeError() else { return }
+    toasts.show(
+      newValue,
+      isSuccess: false,
+      opensRelaySettings: canOpenRelaySettings && session.isRelayConnectionAlertMessage(newValue),
+      scope: errorToastScope
+    )
   }
 }
 
